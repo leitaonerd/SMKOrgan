@@ -53,7 +53,7 @@ Built offline by `tools/build_adpcm_bank.py` directly from Piotr Grabowski's 48 
 * **Sustain Pedal / CC64:** **Momentary Auto-Bass Coupler** (while held, couples lowest manual note to Pedale **1 octave below manual**; on `C2..B2` 16' ranks stay at authentic C1–B1 32.7–61.7 Hz without dropping to inaudible C0, while `Flauto 8'` solo drops a full octave). Configurable in `GLOBAL > Pedale Octave` (`AUTO -1 OCT` / `NATIVE 0`).
 * **`<` / `>` Buttons:** Transpose `-1` / `+1` semitone (press both together to reset to `0`).
 * **`FADER BANK`:** Cycles keyboard routing (`LAYER GO+AX` → `SPLIT GO|AX` → `SPLIT PD|MN`).
-* **4 Faders:** `F1` Swell/Expression · `F2` Pedale Volume · `F3` Auxiliar II Volume · `F4` Church Reverb Mix.
+* **4 Faders (`0..100%` audio taper):** `F1` Volume Geral (Swell/Expression) · `F2` Grande Organo I Volume · `F3` Auxiliar II Volume · `F4` Pedale Volume.
 * **Mod Wheel:** Continuous Swell Shoe.
 
 ## 3. Key Files Map

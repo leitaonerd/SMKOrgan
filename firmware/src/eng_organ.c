@@ -322,9 +322,9 @@ static void org_sanitize(uint8_t *v)
     if (v[OP_TEMP] > 2u) v[OP_TEMP] = 0u;
     if (v[OP_WINDSAG] > 100u) v[OP_WINDSAG] = 25u;
     if (v[OP_STEREO] > 100u) v[OP_STEREO] = 72u;
-    if (v[OP_GO_BAL] == 0u || v[OP_GO_BAL] > 100u) v[OP_GO_BAL] = 100u;
-    if (v[OP_AUX_BAL] == 0u || v[OP_AUX_BAL] > 100u) v[OP_AUX_BAL] = 88u;
-    if (v[OP_PED_BAL] == 0u || v[OP_PED_BAL] > 100u) v[OP_PED_BAL] = 95u;
+    if (v[OP_GO_BAL] > 100u) v[OP_GO_BAL] = 100u;
+    if (v[OP_AUX_BAL] > 100u) v[OP_AUX_BAL] = 88u;
+    if (v[OP_PED_BAL] > 100u) v[OP_PED_BAL] = 95u;
     if (v[OP_EXPR] > 60u) v[OP_EXPR] = 0u;
     v[OP_PED_OCT] = v[OP_PED_OCT] ? 1u : 0u;
     v[OP_SPLIT] = (v[OP_SPLIT_MODE] >= 1u) ? 1u : 0u;
@@ -907,9 +907,15 @@ static void org_apply_patch(void)
 
     org.wind_sag_amt = (float)org_patch[OP_WINDSAG] * 0.01f;
     org.stereo_w     = (float)org_patch[OP_STEREO]  * 0.01f;
-    org.go_bal       = (float)org_patch[OP_GO_BAL]  * 0.01f;
-    org.aux_bal      = (float)org_patch[OP_AUX_BAL] * 0.01f;
-    org.ped_bal      = (float)org_patch[OP_PED_BAL] * 0.01f;
+    /* Smooth audio-taper fader law: x * (0.35 + 0.65 * x), 0% = silent, 50% = -9.4 dB, 100% = 0 dB */
+    {
+        float xg = (float)org_patch[OP_GO_BAL]  * 0.01f;
+        float xa = (float)org_patch[OP_AUX_BAL] * 0.01f;
+        float xp = (float)org_patch[OP_PED_BAL] * 0.01f;
+        org.go_bal  = xg * (0.35f + 0.65f * xg);
+        org.aux_bal = xa * (0.35f + 0.65f * xa);
+        org.ped_bal = xp * (0.35f + 0.65f * xp);
+    }
 
     /* If a division was muted live, smoothly release its held voices */
     if (prev_go_on && !org.go_on) {

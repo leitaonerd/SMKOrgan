@@ -21,7 +21,7 @@
  *
  * Other Controls:
  *   - 4 Faders (soft takeover):
- *       F1 Swell/Expression, F2 Pedale Balance, F3 Auxiliar II Balance, F4 Church Reverb Mix.
+ *       F1 Geral (Swell/Expression), F2 Grande Organo I Volume, F3 Auxiliar II Volume, F4 Pedale Volume.
  *   - Mod Wheel: smooth continuous Swell Shoe.
  *   - Sustain Pedal Jack: Momentary Auto-Bass Coupler (GO -> Pedale, 1 octave down).
  *   - < / > Buttons: Transpose -1 / +1 semitone (press both together to reset to 0).
@@ -176,31 +176,32 @@ static void smk_fader_set(uint32_t f, uint32_t v)
 {
     char m[32];
     if (f == 0u) {
-        /* Fader 1: Expression / Swell (top = 0 dB open, bottom = -30 dB closed) */
+        /* Fader 1: Volume Geral / Swell (top = 0 dB open, bottom = -30 dB closed) */
         uint32_t ex = ((127u - v) * 60u + 63u) / 127u;
         org_set(OP_EXPR, ex);
-        smk_cpy(m, "SWELL: ");
+        smk_cpy(m, "GERAL: ");
         fmt_fix(m + smk_len(m), (int32_t)(v * 100u / 127u), 0);
         smk_cat(m, "%");
     } else if (f == 1u) {
-        /* Fader 2: Pedale Volume Balance */
+        /* Fader 2: Grande Organo I Volume (0..100%) */
         uint32_t bal = (v * 100u + 63u) / 127u;
-        org_set(OP_PED_BAL, bal < 1u ? 1u : bal);
-        smk_cpy(m, "PEDALE VOL: ");
+        org_set(OP_GO_BAL, bal);
+        smk_cpy(m, "GRANDE ORG: ");
         fmt_fix(m + smk_len(m), (int32_t)bal, 0);
         smk_cat(m, "%");
     } else if (f == 2u) {
-        /* Fader 3: Manual Auxiliar II Balance */
+        /* Fader 3: Manual Auxiliar II Volume (0..100%) */
         uint32_t bal = (v * 100u + 63u) / 127u;
-        org_set(OP_AUX_BAL, bal < 1u ? 1u : bal);
-        smk_cpy(m, "AUX II VOL: ");
+        org_set(OP_AUX_BAL, bal);
+        smk_cpy(m, "AUXILIAR II: ");
         fmt_fix(m + smk_len(m), (int32_t)bal, 0);
         smk_cat(m, "%");
     } else {
-        /* Fader 4: Church Reverb Mix */
-        TSEL->p[P_REV] = (int16_t)v;
-        smk_cpy(m, "REVERB MIX: ");
-        fmt_fix(m + smk_len(m), (int32_t)(v * 100u / 127u), 0);
+        /* Fader 4: Pedale Volume (0..100%) */
+        uint32_t bal = (v * 100u + 63u) / 127u;
+        org_set(OP_PED_BAL, bal);
+        smk_cpy(m, "PEDALE: ");
+        fmt_fix(m + smk_len(m), (int32_t)bal, 0);
         smk_cat(m, "%");
     }
     oa_flash_low(m);

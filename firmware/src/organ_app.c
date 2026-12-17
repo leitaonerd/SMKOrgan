@@ -346,30 +346,41 @@ static void draw_home(void)
     }
     rtext(234, 183, &AF_X, TEMP_NAMES[org_patch[OP_TEMP] % 3u], C_DIM, C_BG);
 
-    /* Bottom status bar: Swell + Reverb + Pedale balance meters */
+    /* Bottom status bar: Reverb + Octave + 4 volume fader meters (GER, GO, AX, PD) */
     cv_rect(0, 200, 240, 40, C_PANEL);
     brass_trim(0, 199, 240);
     {
-        int32_t expr_pct = (int32_t)((60u - (org_patch[OP_EXPR] <= 60u ? org_patch[OP_EXPR] : 60u)) * 100u / 60u);
-        int32_t rev_pct  = (int32_t)(TSEL->p[P_REV] * 100 / 127);
-        int32_t ped_pct  = (int32_t)org_patch[OP_PED_BAL];
+        int32_t ger_pct = (int32_t)((60u - (org_patch[OP_EXPR] <= 60u ? org_patch[OP_EXPR] : 60u)) * 100u / 60u);
+        int32_t go_pct  = (int32_t)org_patch[OP_GO_BAL];
+        int32_t aux_pct = (int32_t)org_patch[OP_AUX_BAL];
+        int32_t ped_pct = (int32_t)org_patch[OP_PED_BAL];
+        int32_t rev_pct = (int32_t)(TSEL->p[P_REV] * 100 / 127);
 
         ltext(6, 205, &AF_X, RVB_NAMES[song.g[G_RTYPE] & 1], C_OCHRE, C_PANEL);
+        str_cpy(b, "REV ", sizeof b);
+        fmt_int(b + 4, rev_pct);
+        str_cpy(b + str_len(b), "%", 4);
+        ctext(136, 205, &AF_X, b, C_DIM, C_PANEL);
         str_cpy(b, "OCT ", sizeof b);
         fmt_int(b + 4, song.octave);
         rtext(234, 205, &AF_X, b, C_DIM, C_PANEL);
 
-        ltext(6, 223, &AF_X, "SWL", C_DIM, C_PANEL);
-        cv_rect(30, 224, 46, 6, C_SLOT);
-        cv_rect(30, 224, expr_pct * 46 / 100, 6, C_OCHRE);
+        /* 4 compact fader bars matching physical F1..F4: GR | GO | AX | PD */
+        ltext(6, 223, &AF_X, "GR", C_DIM, C_PANEL);
+        cv_rect(22, 224, 34, 6, C_SLOT);
+        cv_rect(22, 224, ger_pct * 34 / 100, 6, C_IVORY);
 
-        ltext(84, 223, &AF_X, "PED", C_DIM, C_PANEL);
-        cv_rect(108, 224, 46, 6, C_SLOT);
-        cv_rect(108, 224, ped_pct * 46 / 100, 6, C_UMBER);
+        ltext(64, 223, &AF_X, "GO", C_DIM, C_PANEL);
+        cv_rect(81, 224, 34, 6, C_SLOT);
+        cv_rect(81, 224, go_pct * 34 / 100, 6, C_OCHRE);
 
-        ltext(162, 223, &AF_X, "REV", C_DIM, C_PANEL);
-        cv_rect(186, 224, 48, 6, C_SLOT);
-        cv_rect(186, 224, rev_pct * 48 / 100, 6, C_TERRA);
+        ltext(123, 223, &AF_X, "AX", C_DIM, C_PANEL);
+        cv_rect(139, 224, 34, 6, C_SLOT);
+        cv_rect(139, 224, aux_pct * 34 / 100, 6, C_TERRA);
+
+        ltext(181, 223, &AF_X, "PD", C_DIM, C_PANEL);
+        cv_rect(198, 224, 36, 6, C_SLOT);
+        cv_rect(198, 224, ped_pct * 36 / 100, 6, C_UMBER);
     }
 }
 
@@ -550,9 +561,9 @@ static void oa_mix_adjust(uint32_t row, int32_t d)
     case 3: org_set(OP_AUX_ON,  org_patch[OP_AUX_ON] ? 0u : 1u); break;
     case 4: org_set(OP_PED_LVL, (uint32_t)((org_patch[OP_PED_LVL] + step + 3) % 3)); break;
     case 5: org_set(OP_PED_ON,  org_patch[OP_PED_ON] ? 0u : 1u); break;
-    case 6: org_set(OP_GO_BAL,  (uint32_t)clamp((int32_t)org_patch[OP_GO_BAL]  + d * 4, 1, 100)); break;
-    case 7: org_set(OP_AUX_BAL, (uint32_t)clamp((int32_t)org_patch[OP_AUX_BAL] + d * 4, 1, 100)); break;
-    case 8: org_set(OP_PED_BAL, (uint32_t)clamp((int32_t)org_patch[OP_PED_BAL] + d * 4, 1, 100)); break;
+    case 6: org_set(OP_GO_BAL,  (uint32_t)clamp((int32_t)org_patch[OP_GO_BAL]  + d * 4, 0, 100)); break;
+    case 7: org_set(OP_AUX_BAL, (uint32_t)clamp((int32_t)org_patch[OP_AUX_BAL] + d * 4, 0, 100)); break;
+    case 8: org_set(OP_PED_BAL, (uint32_t)clamp((int32_t)org_patch[OP_PED_BAL] + d * 4, 0, 100)); break;
     }
 }
 
@@ -676,9 +687,9 @@ static void oa_input(void)
             oa_flash(TEMP_NAMES[org_patch[OP_TEMP] % 3u]);
         }
         if (ek1) org_set(OP_EXPR,    (uint32_t)clamp((int32_t)org_patch[OP_EXPR] - ek1 * 2, 0, 60));
-        if (ek2) org_set(OP_PED_BAL, (uint32_t)clamp((int32_t)org_patch[OP_PED_BAL] + ek2 * 4, 1, 100));
-        if (ek3) org_set(OP_AUX_BAL, (uint32_t)clamp((int32_t)org_patch[OP_AUX_BAL] + ek3 * 4, 1, 100));
-        if (ek4) TSEL->p[P_REV] = (int16_t)clamp(TSEL->p[P_REV] + ek4 * 4, 0, 127);
+        if (ek2) org_set(OP_GO_BAL,  (uint32_t)clamp((int32_t)org_patch[OP_GO_BAL] + ek2 * 4, 0, 100));
+        if (ek3) org_set(OP_AUX_BAL, (uint32_t)clamp((int32_t)org_patch[OP_AUX_BAL] + ek3 * 4, 0, 100));
+        if (ek4) org_set(OP_PED_BAL, (uint32_t)clamp((int32_t)org_patch[OP_PED_BAL] + ek4 * 4, 0, 100));
     } else if (oa_page == OA_MIX) {
         if (es) oa_mix_cur = (uint8_t)clamp((int32_t)oa_mix_cur + es, 0, (int32_t)(N_MIX_ROWS - 1u));
         if (ea || ek1) oa_mix_adjust(oa_mix_cur, ea ? ea : ek1);
