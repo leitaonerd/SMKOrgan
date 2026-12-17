@@ -57,6 +57,14 @@ main { max-width: 1240px; margin: 0 auto; padding: 8px 20px 32px; }
 .sim-finish-option[aria-selected=true] { outline: 1px solid var(--or); outline-offset: -2px; }
 .sim-finish-option:is(:hover,:focus-visible) { background: var(--surface2); }
 .sim-status { flex-basis: 100%; font-size: 12px; color: var(--dim); }
+.sim-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 10px; padding: 8px 12px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); font-size: 12px; }
+.sim-pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 7px; border: 1px solid var(--line); background: var(--surface2); color: var(--fg); font: 600 12px/1 var(--mono); }
+.sim-pill.warn { background: #3b240b; border-color: var(--or); color: #ffd099; cursor: pointer; }
+.sim-pill.ok { background: #102a1d; border-color: #28c496; color: #7ef0ca; }
+.sim-pill.err { background: #381414; border-color: #e03b30; color: #ffaaa5; }
+.sim-select { padding: 5px 8px; border-radius: 7px; border: 1px solid var(--line); background: var(--surface2); color: var(--fg); font: 600 12px/1 var(--sans); }
+.sim-mon { margin-left: auto; font: 600 12px/1 var(--mono); color: var(--dim); padding: 4px 8px; border-radius: 6px; background: #0b0a0e; border: 1px solid var(--line); min-width: 170px; text-align: center; }
+.sim-mon.flash { color: #ffd080; border-color: var(--or); }
 
 .smk-simulator-shell { --case:#b92832; --case-edge:#53141a; --ink:#fff2e5; position:relative; padding:24px 24px 20px; border:1px solid #0009; border-radius:22px 22px 15px 15px; color:var(--ink); background:linear-gradient(110deg,#ffffff22,transparent 30%,#0002),var(--case); box-shadow:inset 0 2px 1px #fff5,inset 0 -8px 0 var(--case-edge),0 18px 40px #000a; font-family:Arial,sans-serif; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
 .smk-simulator-shell[data-finish=white] { --case:#e8e7e0; --case-edge:#9b9c98; --ink:#303436; }
@@ -206,6 +214,26 @@ full.innerHTML = icon("M7 12V8h4m2 8h4v-4M7 8l4 4m2 0 4 4", '<rect x="3" y="4" w
 const status = el("span", "sim-status"); status.setAttribute("role", "status"); status.hidden = true;
 toolbar.append(title, picker, full, status);
 
+// Live Audio + WebMIDI status & diagnostics bar
+const bar = el("div", "sim-bar");
+const audioBtn = el("button", "sim-pill warn", "🔇 Clique aqui para ativar o áudio");
+audioBtn.type = "button";
+const midiBadge = el("span", "sim-pill", "MIDI: aguardando…");
+const midiMode = document.createElement("select");
+midiMode.className = "sim-select";
+midiMode.title = "Roteamento dos canais MIDI de entrada";
+for (const [val, txt] of [
+  ["omni", "MIDI: Todos canais → Grande Organo"],
+  ["multi", "MIDI: Ch1 GO · Ch2 Positivo · Ch3 Pedale"],
+]) {
+  const o = document.createElement("option"); o.value = val; o.textContent = txt; midiMode.append(o);
+}
+const midiRefresh = el("button", "sim-pill", "↻ Reconectar MIDI");
+midiRefresh.type = "button";
+midiRefresh.style.cursor = "pointer";
+const midiMon = el("span", "sim-mon", "MIDI IN: —");
+bar.append(audioBtn, midiBadge, midiMode, midiRefresh, midiMon);
+
 const shell = el("div", "smk-simulator-shell");
 let finishName = "";
 addEventListener("langchange", () => { finish.title = tr("t_finish") + finishName; });
@@ -308,10 +336,11 @@ for (let i = 0; i < 16; i++) { const b = el("button", "sim-pad", String(i + 1));
 center.append(knobs, padGrid);
 // the 4 faders: 0..127
 const faderRow = el("div", "sim-faders"), faders = [];
-let faderVals = [0, 0, 0, 0];
+let faderVals = [127, 76, 92, 70];
+const FADER_LABELS = ["SWELL", "REV", "NAVE", "CHIFF"];
 for (let i = 0; i < 4; i++) {
-  const label = el("label", "sim-fader", `F${i + 1}`), f = el("input");
-  f.type = "range"; f.min = 0; f.max = 127; f.value = 0; f.setAttribute("aria-label", `Fader ${i + 1}`);
+  const label = el("label", "sim-fader", FADER_LABELS[i]), f = el("input");
+  f.type = "range"; f.min = 0; f.max = 127; f.value = faderVals[i]; f.setAttribute("aria-label", FADER_LABELS[i]);
   f.oninput = () => { faderVals[i] = +f.value; send({ type: "fader", i, v: +f.value }); };
   label.append(f); faders.push(f); faderRow.append(label);
 }
@@ -352,7 +381,7 @@ const bottom = el("div", "sim-bottom"); bottom.append(piano);
 shell.append(top, bottom);
 const start = el("div", "start"), go = el("button", "", tr("go_on")), msg = el("p"); msg.hidden = true; go.dataset.t = "go_on";
 go.type = "button"; start.append(go, msg); shell.append(start);
-host.replaceChildren(toolbar, shell);
+host.replaceChildren(toolbar, bar, shell);
 
 // the computer keyboard: A W S E D F T G Y H U J K O L P ; from the second C (C4), Z / X the octave buttons
 const TYPING = ["KeyA", "KeyW", "KeyS", "KeyE", "KeyD", "KeyF", "KeyT", "KeyG", "KeyY", "KeyH", "KeyU", "KeyJ", "KeyK", "KeyO", "KeyL", "KeyP", "Semicolon"];
@@ -414,14 +443,91 @@ function saveFlash(sectors) {
 }
 
 // ------------------------------------------------------------------ Web MIDI in (channel messages) to the firmware
-async function midiOn() {
-  if (!navigator.requestMIDIAccess) return;
-  try {
-    const access = await navigator.requestMIDIAccess();
-    const bind = () => { for (const input of access.inputs.values()) input.onmidimessage = (e) => { const d = e.data; if (d.length >= 2 && d[0] >= 0x80 && d[0] < 0xF0) send({ type: "midi", data: [d[0], d[1], d[2] || 0] }); }; };
-    access.onstatechange = bind; bind();
-  } catch { /* no permission: the panel only */ }
+const NOTE_NN = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+let midiAccess = null, monTimer = 0, wakeAudioFn = null;
+function flashMidiMon(text) {
+  midiMon.textContent = text;
+  midiMon.classList.add("flash");
+  clearTimeout(monTimer);
+  monTimer = setTimeout(() => midiMon.classList.remove("flash"), 350);
 }
+function handleMidiMsg(e) {
+  const d = e.data;
+  if (!d || d.length < 2) return;
+  let st = d[0], d1 = d[1] & 127, d2 = (d.length > 2 ? d[2] : 0) & 127;
+  if (st < 0x80 || st >= 0xF0) return;
+  const kind = st & 0xF0, ch = st & 0x0F;
+  if (wakeAudioFn) wakeAudioFn();
+
+  // Stock SMK-37 pads send Ch 10 (ch===9) notes 36..51 -> map directly to virtual RGB pads!
+  if (ch === 9 && (kind === 0x90 || kind === 0x80) && d1 >= 36 && d1 <= 51) {
+    const p = d1 - 36, vel = kind === 0x90 ? d2 : 0;
+    send({ type: "pad", p, vel });
+    if (vel > 0) flashMidiMon(`PAD ${p + 1} (Ch10 n${d1})`);
+    return;
+  }
+
+  // Highlight matching virtual piano key (C3..C6 = MIDI 48..84)
+  if (kind === 0x90 || kind === 0x80) {
+    const on = kind === 0x90 && d2 > 0;
+    const kIdx = d1 - 48;
+    if (kIdx >= 0 && kIdx < keys.length) keys[kIdx].setAttribute("aria-pressed", on ? "true" : "false");
+    const nn = NOTE_NN[d1 % 12] + (Math.floor(d1 / 12) - 1);
+    if (on) flashMidiMon(`Ch${ch + 1} ${nn} (${d1}) v${d2}`);
+  } else if (kind === 0xB0) {
+    flashMidiMon(`Ch${ch + 1} CC${d1}=${d2}`);
+  } else if (kind === 0xC0) {
+    flashMidiMon(`Ch${ch + 1} PC ${d1 + 1}`);
+  }
+
+  // In Omni mode, remap any note/CC channel to Ch 1 (Grande Organo + split) so single keyboards always sound!
+  const outSt = midiMode.value === "omni" ? kind : st;
+  send({ type: "midi", data: [outSt, d1, d2] });
+}
+async function bindMidiInputs() {
+  if (!midiAccess) return;
+  const inputs = Array.from(midiAccess.inputs.values());
+  if (!inputs.length) {
+    midiBadge.className = "sim-pill warn";
+    midiBadge.textContent = "MIDI: nenhum teclado detectado";
+    return;
+  }
+  const names = [];
+  let failed = 0;
+  for (const input of inputs) {
+    input.onmidimessage = handleMidiMsg;
+    try {
+      await input.open();
+      names.push(input.name || "MIDI");
+    } catch (err) {
+      failed++;
+      console.warn("WebMIDI open failed:", input.name, err);
+    }
+  }
+  if (names.length) {
+    midiBadge.className = "sim-pill ok";
+    midiBadge.textContent = `MIDI: ${names.join(", ")}`;
+  } else if (failed) {
+    midiBadge.className = "sim-pill err";
+    midiBadge.textContent = "MIDI ocupado (feche o GrandOrgue/DAW)";
+  }
+}
+async function midiOn() {
+  if (!navigator.requestMIDIAccess) {
+    midiBadge.className = "sim-pill err";
+    midiBadge.textContent = "WebMIDI indisponível (use Chrome/Edge)";
+    return;
+  }
+  try {
+    midiAccess = await navigator.requestMIDIAccess({ sysex: false });
+    midiAccess.onstatechange = () => { bindMidiInputs(); };
+    await bindMidiInputs();
+  } catch (err) {
+    midiBadge.className = "sim-pill err";
+    midiBadge.textContent = "MIDI: permissão negada";
+  }
+}
+midiRefresh.addEventListener("click", () => { if (midiAccess) bindMidiInputs(); else midiOn(); });
 
 // ------------------------------------------------------------------ switching on
 const say = (t) => { msg.textContent = t; msg.hidden = !t; };
@@ -429,7 +535,7 @@ function onNodeMessage(m, st) {
   if (m.type !== "frame") return;
   if (m.fb) drawScreen(m.fb);
   if (m.leds !== undefined) drawLights(m.leds, m.pads);
-  if (m.sectors && !saveFlash(m.sectors) && !st.warned) { st.warned = true; console.warn("OrganVave: this browser does not keep the saves."); }
+  if (m.sectors && !saveFlash(m.sectors) && !st.warned) { st.warned = true; console.warn("SMKOrgan: this browser does not keep the saves."); }
 }
 function loadNode(n, wasm, st) {
   return new Promise((res, rej) => {
@@ -442,8 +548,11 @@ async function startWorklet(ac, wasm) {
   await ac.audioWorklet.addModule("worklet.js");
   const n = new AudioWorkletNode(ac, "felucca-smk", { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
   n.connect(ac.destination);
-  await loadNode(n, wasm, { warned: false });
+  await loadNode(n, wasm.slice(0), { warned: false });
   node = n;
+  audioBtn.className = "sim-pill ok";
+  audioBtn.textContent = "🔊 Áudio 44.1 kHz ativo";
+  audioBtn.style.cursor = "default";
 }
 // no click yet: the firmware runs silently on this thread (the screen alive); the first click starts the sound
 async function startSilent(ac, wasm) {
@@ -456,14 +565,29 @@ async function startSilent(ac, wasm) {
   node = n;
   let last = performance.now(), owed = 0;
   const timer = setInterval(() => { const t = performance.now(); owed += Math.min(100, t - last) * 44.1 / 128; last = t; for (; owed >= 1; owed--) core.process([], out); }, 8);
+  let waking = false;
   const wake = async () => {
-    try { await ac.resume(); } catch (_) {}
-    if (ac.state !== "running") return;
-    for (const t of ["pointerdown", "keydown", "touchstart"]) removeEventListener(t, wake, true);
-    clearInterval(timer); node = null;
-    await startWorklet(ac, wasm);
-    sync();
+    if (waking) return;
+    waking = true;
+    try {
+      await ac.resume();
+      if (ac.state !== "running") { waking = false; return; }
+      wakeAudioFn = null;
+      for (const t of ["pointerdown", "keydown", "touchstart"]) removeEventListener(t, wake, true);
+      audioBtn.removeEventListener("click", wake);
+      clearInterval(timer); node = null;
+      audioBtn.textContent = "⏳ Iniciando áudio…";
+      await startWorklet(ac, wasm);
+      sync();
+    } catch (err) {
+      waking = false;
+      console.error("Audio wake failed:", err);
+      audioBtn.className = "sim-pill err";
+      audioBtn.textContent = "Erro no áudio (clique p/ tentar)";
+    }
   };
+  wakeAudioFn = wake;
+  audioBtn.addEventListener("click", wake);
   for (const t of ["pointerdown", "keydown", "touchstart"]) addEventListener(t, wake, true);
 }
 async function switchOn() {
