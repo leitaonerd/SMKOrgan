@@ -64,7 +64,7 @@ wsl -d Ubuntu-24.04 -- bash /mnt/x/Rafael/Documents/SMKOrgan/tools/build_fw_wsl.
 
 ## 5. Next Roadmap Items
 
-* [ ] Run `tools/extract_giubiasco.py --sample-set "<local Giubiasco GrandOrgue path>" --report` to bake real Mascioni 2008 pipe harmonic profiles, voicing dB, attack chiff, and Voce Umana celeste beat rate into `firmware/src/giubiasco_tables.h`.
+* [x] Run `tools/extract_giubiasco.py --sample-set "<local Giubiasco GrandOrgue path>" --report` — **DONE** (22/22 real Mascioni 2008 stops, 217 half-octave zones, measured Tartini-Vallotti temperament, Voce Umana 8' G3/MIDI 55 +3.53 Hz @ A4 beat curve, Positivo 5.08 Hz Tremolo, and real Zimbelstern bell pitches baked into `firmware/src/giubiasco_tables.h`).
 * [ ] Listening evaluation & voicing fine-tuning in the browser simulator with physical SMK-37 Pro connected over WebMIDI.
 * [ ] Test `build/smkorgan-smk37.fwsc` in `joakimeriksson/fm1-emu` (SMK-37 CPU emulator).
 * [ ] Add optional attack-transient / chiff spectral shaping tables per pipe family (Principal, Flute, String, Reed) using remaining Flash budget (~298 KB free).

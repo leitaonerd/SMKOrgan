@@ -513,7 +513,7 @@ static void org_sanitize(uint8_t *v)
         if (v[i] > org_pmax(i))
             v[i] = (uint8_t)org_pmax(i);
     if (v[OP_TREM_RATE] < 20u)
-        v[OP_TREM_RATE] = 55u;
+        v[OP_TREM_RATE] = (uint8_t)GIU_TREM_RATE_DEF;
     /* Keep guitar rotary & distortion bypassed for acoustic pipe organ purity */
     v[OP_ROT] = 0u;
     v[OP_DRV_GAIN] = 0u;
@@ -556,7 +556,7 @@ static void giu_init_factory_presets(void)
         dst[OP_CHIFF]      = 55u;
         dst[OP_WINDSAG]    = 35u;
         dst[OP_STEREO]     = 72u;
-        dst[OP_TREM_RATE]  = 55u;  /* 5.5 Hz */
+        dst[OP_TREM_RATE]  = (uint8_t)GIU_TREM_RATE_DEF; /* Measured Giubiasco Positivo tremulant */
         dst[OP_POS_BAL]    = 82u;
         dst[OP_PED_BAL]    = 88u;
         dst[OP_EXPR]       = 0u;   /* Swell open */
@@ -654,7 +654,7 @@ static void po_voice_start(uint32_t div, uint32_t midi)
     uint32_t i, best = PO_NVOICE, z = po_zone_of(midi);
     uint32_t slot = giu_wt_idx[div];
     const giu_zone_meta_t *m = &giu_meta[slot][div][z];
-    uint8_t has_cel = (div == GIU_DIV_GO && giu_celeste_on && midi >= 57u) ? 1u : 0u;
+    uint8_t has_cel = (div == GIU_DIV_GO && giu_celeste_on && midi >= GIU_VOCE_MIN_NOTE) ? 1u : 0u;
     po_voice_t *v;
     float hz, chz, pan;
 
@@ -711,8 +711,9 @@ static void po_voice_start(uint32_t div, uint32_t midi)
     v->age = ++org.vage;
     v->inc = (uint32_t)(hz * (4294967296.0f / 44100.0f));
     if (has_cel) {
-        /* Authentic Italian Voce Umana beat rate rises gently across the compass */
-        float beat = GIU_VOCE_BEAT_A4_HZ * (0.65f + 0.012f * (float)(midi > 57u ? midi - 57u : 0u));
+        /* Measured Mascioni Giubiasco Voce Umana 8' beat curve (+1.73 Hz @ G3 .. +3.53 Hz @ A4 .. +5.48 Hz @ C6) */
+        float span = (float)(midi > GIU_VOCE_MIN_NOTE ? midi - GIU_VOCE_MIN_NOTE : 0u);
+        float beat = GIU_VOCE_BEAT_A4_HZ * (0.49f + 0.0365f * span);
         chz = hz + beat;
         v->cinc = (uint32_t)(chz * (4294967296.0f / 44100.0f));
     } else {
@@ -933,9 +934,6 @@ static void org_all_off(void)
 }
 
 /* ------------------------------------------- Zimbelstern golden star --- */
-/* Six Baroque bronze chime frequencies (Hz): C6, D6, E6, G6, A6, C7 */
-static const float ZIMB_HZ[6] = { 1046.5f, 1174.7f, 1318.5f, 1568.0f, 1760.0f, 2093.0f };
-
 static void po_zimb_render(float *bl, float *br, uint32_t n)
 {
     uint32_t i, b;
@@ -943,10 +941,12 @@ static void po_zimb_render(float *bl, float *br, uint32_t n)
         if (org.zimb_timer <= n) {
             uint32_t slot = org.zimb_idx & 3u;
             uint32_t note_i = (org.zimb_idx + (rng() & 1u)) % 6u;
-            float f1 = ZIMB_HZ[note_i] * ((float)org_tune_hz * (1.0f / 440.0f));
+            float f1 = GIU_ZIMB_HZ[note_i] * ((float)org_tune_hz * (1.0f / 445.5f));
             float f2 = f1 * 2.756f; /* classic bronze bell inharmonic overtone */
             po_zbell_t *zb = &org.zb[slot];
-            zb->env = 0.22f;
+            if (f2 > 18500.0f)
+                f2 = f1 * 1.50f;
+            zb->env = 0.16f;
             zb->decay = 0.99982f;
             zb->ph1 = 0u;
             zb->ph2 = 0u;
