@@ -279,7 +279,7 @@ static uint32_t padled_rgb[PADLED_N];
 static void padled_set(uint32_t pad, uint8_t r, uint8_t g, uint8_t b)
 {
     if (pad < PADLED_N)
-        padled_rgb[pad] = (uint32_t)g << 16 | (uint32_t)r << 8 | b;
+        padled_rgb[pad] = (uint32_t)r << 16 | (uint32_t)g << 8 | b;
 }
 static void padled_flush(void) {}          /* (the chain goes to the page, from padled_rgb) */
 #include "../../firmware/src/smk_organ.c"        /* the SMK-37 port: pads, faders, wheels, outer keys (as felucca.c) */
@@ -536,11 +536,11 @@ EXPORT uint32_t web_smk_pad_rgb(uint32_t p) { return p < PADLED_N ? padled_rgb[p
 
 /* for the test and the bench (web/emu/emu_test.mjs): a heavy song straight into the instrument: POLY, 4-note chords
  * on all 16 steps, held, every FX on. PLAY is the page's (or the test's) to press */
-EXPORT void web_test_heavy(void)            /* Full Tutti organ test: 8 held notes with all stops & couplers */
+EXPORT void web_test_heavy(void)            /* Full Tutti organ test: 8 held notes with all 3 divisions */
 {
     static const uint8_t NOTES[8] = {48, 52, 55, 59, 60, 64, 67, 71};
     uint32_t i;
-    org_set(OP_TUTTI, 1u);
+    oa_apply_scene(3u);
     for (i = 0; i < 8u; i++)
         trk_note_on(&trk[0], NOTES[i], 100);
     ui.force = 1;

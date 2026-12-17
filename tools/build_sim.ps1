@@ -30,12 +30,11 @@ function Resolve-Emcc([string]$hint) {
 $emccBin = Resolve-Emcc $Emcc
 
 if ($SampleSet) {
-    Write-Host "Extracting Giubiasco pipe spectra from: $SampleSet"
-    python tools/extract_giubiasco.py --sample-set "$SampleSet" --report
-    if ($LASTEXITCODE -ne 0) { throw "extract_giubiasco.py failed" }
-} elseif (!(Test-Path "firmware/src/giubiasco_tables.h")) {
-    python tools/extract_giubiasco.py
-    if ($LASTEXITCODE -ne 0) { throw "extract_giubiasco.py failed" }
+    Write-Host "Building Giubiasco v0.2 ADPCM ROM from: $SampleSet"
+    python tools/build_adpcm_bank.py --sample-set "$SampleSet" --report
+    if ($LASTEXITCODE -ne 0) { throw "build_adpcm_bank.py failed" }
+} elseif (!(Test-Path "firmware/src/giubiasco_rom.h")) {
+    throw "firmware/src/giubiasco_rom.h not found. Pass -SampleSet <path-to-Giubiasco_GrandOrgue> to generate it."
 }
 
 if (!(Test-Path "build/gen/felucca_tables.h") -or !(Test-Path "build/gen/ui_fonts.h")) {

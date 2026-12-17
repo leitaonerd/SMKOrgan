@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Automated verification of SMKOrgan (Giubiasco Mascioni 2008) WebAssembly simulator:
-// Tests zero-import WASM boot, 240x240 LCD framebuffer renders, 16 RGB pad LEDs,
-// stop toggling, Setzer preset switching, WebMIDI 3-manual routing, stereo audio
-// RMS/peak/clipping/reverb tail, and outputs a demo stereo WAV + LCD PPM/PNG renders.
+// Automated verification of SMKOrgan v0.2 (Giubiasco Mascioni 2008 ADPCM ROMpler) WebAssembly simulator:
+// Tests zero-import WASM boot, 240x240 LCD renders, earthy 2x8 RGB pad palette, 4 Global Scenes,
+// individual division level switching & ON/OFF, Momentary Auto-Bass Sustain Pedal (CC64, -1 oct),
+// stereo RMS/peak/clipping/reverb tail, and outputs build/emu/giubiasco_demo.wav + LCD screenshots.
 import fs from "node:fs";
 import path from "node:path";
 
@@ -26,7 +26,6 @@ function captureRGB565toPPM(filePath) {
   const rgb = Buffer.alloc(240 * 240 * 3);
   let nonZero = 0;
   for (let i = 0; i < 240 * 240; i++) {
-    // Panel byte order in lcd.c is big-endian RGB565 (swapped on LE)
     const sw = fb[i];
     const px = ((sw & 0xff) << 8) | (sw >> 8);
     const r = ((px >> 11) & 31) * 255 / 31;
@@ -104,68 +103,88 @@ const splashPx = captureRGB565toPPM("build/emu/screen_splash.ppm");
 console.log(`Splash LCD non-black pixels: ${splashPx} / 57600`);
 if (splashPx < 5000) throw new Error("Splash screen looks blank!");
 
-// 2. Advance past 1.2s splash to HOME console
+// 2. Advance past 1.2s splash to HOME console (boots in Scene 1: Suave Geral)
 renderMs(1300);
 const homePx = captureRGB565toPPM("build/emu/screen_home.ppm");
 console.log(`Home LCD non-black pixels:   ${homePx} / 57600 (draws=${ex.web_screen_draws()})`);
 if (homePx < 8000) throw new Error("Home console screen looks blank!");
 
-// Verify pad LEDs in Bank 0 (Principale 8' = pad 0 lit gold, II/Ped = pad 12 lit cyan)
-const pad0 = ex.web_smk_pad_rgb(0);
-const pad1 = ex.web_smk_pad_rgb(1);
-const pad12 = ex.web_smk_pad_rgb(12);
-console.log(`Pad LEDs Bank 0: pad0(Prin8)=0x${pad0.toString(16)} pad1(Gamba8)=0x${pad1.toString(16)} pad12(II/P)=0x${pad12.toString(16)}`);
-if (pad0 <= pad1) throw new Error("Expected Pad 0 (Principale 8') brighter than inactive Pad 1!");
+// Verify earthy RGB pad layout in Scene 1 (GO=0, AUX=0, PED=0, Scene=0)
+const rgb = (p) => ex.web_smk_pad_rgb(p);
+console.log(
+  `Pad LEDs Scene 1: GO0=0x${rgb(0).toString(16)} GO1=0x${rgb(1).toString(16)} ` +
+  `AX0=0x${rgb(3).toString(16)} PD0=0x${rgb(8).toString(16)} ` +
+  `S1(P6)=0x${rgb(6).toString(16)} S2(P7)=0x${rgb(7).toString(16)}`
+);
+if (rgb(0) === 0 || rgb(3) === 0 || rgb(8) === 0) throw new Error("Active division pads must be lit!");
+if (rgb(1) !== 0 || rgb(2) !== 0 || rgb(4) !== 0 || rgb(9) !== 0) {
+  throw new Error("Inactive individual selection pads must be completely OFF (0x000000)!");
+}
+if (rgb(6) <= rgb(7) || rgb(7) === 0) {
+  throw new Error("Scene 1 (P6) must be vivid and inactive Scene 2 (P7) must remain dimly lit!");
+}
 
-// 3. Test musical passages across 6 Giubiasco registrations via MIDI Ch1 (GO), Ch2 (POS), Ch3 (PED)
-function playChordDemo(label, presetIdx, notesCh1, notesCh2, notesCh3, holdMs = 1300, relMs = 700) {
-  // Recall preset via MIDI Program Change (0..15)
-  sendMidi(0xC0, presetIdx, 0);
-  renderMs(80);
+// 3. Test all 4 Global Scenes via right 2x2 pad block (P6, P7, P14, P15) + real ADPCM sustain loops (>1.6s!)
+function playSceneDemo(label, scenePad, notesCh1, holdMs = 1700, relMs = 800) {
+  tapPad(scenePad);
+  renderMs(60);
   for (const n of notesCh1) sendMidi(0x90, n, 100);
-  for (const n of notesCh2) sendMidi(0x91, n, 100);
-  for (const n of notesCh3) sendMidi(0x92, n, 100);
   const st = renderMs(holdMs, true);
   for (const n of notesCh1) sendMidi(0x80, n, 0);
-  for (const n of notesCh2) sendMidi(0x81, n, 0);
-  for (const n of notesCh3) sendMidi(0x82, n, 0);
   const tail = renderMs(relMs, true);
   console.log(
-    `${label.padEnd(22)} | RMS L=${st.rmsL.toFixed(4)} R=${st.rmsR.toFixed(4)} Diff=${st.rmsDiff.toFixed(4)} Peak=${st.peak.toFixed(4)} | ReverbTail RMS=${tail.rmsL.toFixed(4)}`
+    `${label.padEnd(24)} | RMS L=${st.rmsL.toFixed(4)} R=${st.rmsR.toFixed(4)} Diff=${st.rmsDiff.toFixed(4)} Peak=${st.peak.toFixed(4)} | ReverbTail=${tail.rmsL.toFixed(4)}`
   );
   if (st.rmsL < 0.015 || st.rmsR < 0.015) throw new Error(`${label}: signal too quiet!`);
-  if (st.peak > 0.999) throw new Error(`${label}: hard clipping detected (${st.peak})!`);
+  if (st.peak >= 0.495) throw new Error(`${label}: DAC hard clipping detected (${st.peak} / 0.5000 FS)!`);
   if (st.rmsDiff < 0.004) throw new Error(`${label}: stereo image collapsed!`);
   if (tail.rmsL < 0.002) throw new Error(`${label}: church reverb tail missing!`);
   return { st, tail };
 }
 
-playChordDemo("01 Principale 8'",     0, [60, 64, 67, 72], [], [36]);
-playChordDemo("02 Voce Umana 8'",     1, [60, 64, 67, 72], [], [36]);
-playChordDemo("03 Pleno Italiano",    2, [55, 60, 64, 67, 72], [], [36, 48]);
-playChordDemo("04 Organo Pleno",      3, [48, 52, 55, 60, 64, 67, 72, 76], [], [36]);
-playChordDemo("08 Regale + Tremolo",  7, [], [60, 64, 67, 72], [36]);
-playChordDemo("13 Natale Zimbel",    12, [60, 64, 67, 72], [], [36]);
+playSceneDemo("S1 Suave Geral",       6,  [48, 55, 60, 64, 67]);
+playSceneDemo("S2 Solo Aux+PedTutti", 7,  [48, 55, 60, 64, 67, 72]);
+playSceneDemo("S3 Medio Geral",       14, [48, 52, 55, 60, 64, 67]);
+playSceneDemo("S4 Tutti Geral",       15, [48, 52, 55, 60, 64, 67, 72, 76]);
 
-// 4. Test interactive SMK-37 Pad Toggle + Pad Bank switch + STOPS screen screenshot
-sendMidi(0xC0, 2, 0); // Pleno Italiano
-renderMs(80);
-tapPad(3); // Toggle Voce Umana 8' ON via Pad 4!
+// 4. Test Momentary Auto-Bass Sustain Pedal (CC64) with Pedale fixed OFF (P13)!
+tapPad(13); // Mute Pedale fixed ON -> Pedale now responds ONLY to Sustain Pedal!
 renderMs(60);
-captureRGB565toPPM("build/emu/screen_pleno_voce.ppm");
+if (rgb(13) !== 0) throw new Error("Expected Pad 13 (PED ON/OFF) OFF when Pedale unlatched!");
 
-// Switch to STOPS page (EDIT button = bit 13 on SMK-37)
-tapButton(1 << 13);
+// Play GO+AUX chord WITHOUT sustain pedal
+for (const n of [48, 55, 60, 64]) sendMidi(0x90, n, 100);
+const noPed = renderMs(900, true);
+// Press Sustain Pedal (CC64 = 127) -> Momentary Auto-Bass Pedale Tutti kicks in 1 octave below C3!
+sendMidi(0xB0, 64, 127);
+const withPed = renderMs(1200, true);
+if (rgb(13) === 0) throw new Error("Expected Pad 13 to light up while Sustain Pedal Auto-Bass is held!");
+// Release Sustain Pedal (CC64 = 0)
+sendMidi(0xB0, 64, 0);
+renderMs(250, true);
+for (const n of [48, 55, 60, 64]) sendMidi(0x80, n, 0);
+renderMs(900, true);
+console.log(
+  `Auto-Bass CC64 Test      | NoPed RMS=${noPed.rmsL.toFixed(4)} -> WithPed RMS=${withPed.rmsL.toFixed(4)} (Peak=${withPed.peak.toFixed(4)})`
+);
+if (withPed.rmsL <= noPed.rmsL * 1.03) {
+  throw new Error(`Expected Auto-Bass Pedale Tutti to boost energy (${noPed.rmsL} -> ${withPed.rmsL})`);
+}
+
+// Re-enable Pedale fixed ON and capture Tutti Home + MIX + FX + GLO screens
+tapPad(13);
 renderMs(60);
-captureRGB565toPPM("build/emu/screen_stops.ppm");
+captureRGB565toPPM("build/emu/screen_tutti.ppm");
 
-// Switch to ACOUSTICS/FX page (FX button = bit 14 on SMK-37)
-tapButton(1 << 14);
+tapButton(1 << 13); // PARA -> DIVISIONS/MIXER
+renderMs(60);
+captureRGB565toPPM("build/emu/screen_mix.ppm");
+
+tapButton(1 << 14); // FX -> ACOUSTICS
 renderMs(60);
 captureRGB565toPPM("build/emu/screen_fx.ppm");
 
-// Switch to GLOBAL page (GLOBE button = bit 10 on SMK-37)
-tapButton(1 << 10);
+tapButton(1 << 10); // GLOBE -> GLOBAL
 renderMs(60);
 captureRGB565toPPM("build/emu/screen_glo.ppm");
 
@@ -197,4 +216,4 @@ wavHdr.writeUInt16LE(16, 34);
 wavHdr.write("data", 36);
 wavHdr.writeUInt32LE(pcm.length, 40);
 fs.writeFileSync("build/emu/giubiasco_demo.wav", Buffer.concat([wavHdr, pcm]));
-console.log(`ALL TESTS PASSED! Wrote build/emu/giubiasco_demo.wav (${(totalFrames / FS).toFixed(1)}s stereo)`);
+console.log(`ALL v0.2 ADPCM TESTS PASSED! Wrote build/emu/giubiasco_demo.wav (${(totalFrames / FS).toFixed(1)}s stereo)`);

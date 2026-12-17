@@ -149,18 +149,18 @@ footer a { color:var(--dim); }
 <body>
 <header class="nav"><div class="wrap">
   <a class="brand" href="#"><i>SMK</i>Organ<small>GIUBIASCO · SMK-37 PRO</small></a>
-  <nav><span style="color:var(--dim);font-size:12.5px;align-self:center;padding-right:8px" data-t="hdr_sub">Mascioni 2008 · 22 registros · Tartini-Vallotti · WebMIDI</span></nav>
+  <nav><span style="color:var(--dim);font-size:12.5px;align-self:center;padding-right:8px" data-t="hdr_sub">Mascioni 2008 · HD ADPCM 9 Bancos · Tartini-Vallotti · WebMIDI</span></nav>
   <button class="lang" id="lang" type="button" aria-label="Language"></button>
 </div></header>
 <main>
 <section id="smk" aria-label="SMK-37 Pro running SMKOrgan Giubiasco" data-ta="a_smk"></section>
 <p class="keys">
   <span><kbd>A</kbd>–<kbd>;</kbd> <kbd>W</kbd>–<kbd>P</kbd> <span data-t="k_keys">teclas</span></span>
-  <span><kbd>Z</kbd> <kbd>X</kbd> OCTAVE</span>
-  <span><kbd>KNOB BANK</kbd> <span data-t="k_pbank">Bancos de Pads (GO+Acc / Pos+Ped / Setzer 1–16)</span></span>
-  <span><kbd>FADER BANK</kbd> <span data-t="k_split">Split (GO / POS / I+II / Ped+II)</span></span>
-  <span><kbd>Faders 1–4</kbd> <span data-t="k_faders">Swell · Reverb Mix · Nave Size · Pipe Chiff</span></span>
-  <span><kbd>WebMIDI</kbd> <span data-t="k_midi_ch">Ch 1 GO · Ch 2 Positivo · Ch 3 Pedale</span></span>
+  <span><kbd>ESPAÇO</kbd> <span data-t="k_pedal">Pedal Auto-Bass (momentâneo)</span></span>
+  <span><kbd>Z</kbd> <kbd>X</kbd> OCTAVE · <kbd>◀</kbd> <kbd>▶</kbd> TRANSPOSE</span>
+  <span><kbd>FADER BANK</kbd> <span data-t="k_split">Layer GO+Aux / Split GO|Aux / Split Ped|Man</span></span>
+  <span><kbd>Faders 1–4</kbd> <span data-t="k_faders">Swell · Pedale · Auxiliar II · Reverb</span></span>
+  <span><kbd>WebMIDI</kbd> <span data-t="k_midi_ch">Ch 1 GO · Ch 2 Auxiliar · Ch 3 Pedale · CC64 Auto-Bass</span></span>
 </p>
 <footer>
   <span class="version">@VERSION@</span><br>
@@ -170,8 +170,8 @@ footer a { color:var(--dim); }
 </main>
 <script>
 const TXT = {
-  pt: { hdr_sub: "Mascioni 2008 · 22 registros · Tartini-Vallotti · WebMIDI", a_screen: "A tela", go_on: "Ligar Órgão", go_starting: "Ligando…", go_ok: "Ligado", nostart: "Não foi possível iniciar: ", nostart2: ". Use Chrome ou Edge atual (WebMIDI suportado).", k_keys: "teclas", k_pbank: "Bancos de Pads (GO+Acc / Pos+Ped / Setzer 1–16)", k_split: "Split (GO / POS / I+II / Ped+II)", k_faders: "Swell · Reverb Mix · Nave Size · Pipe Chiff", k_midi_ch: "Ch 1 GO · Ch 2 Positivo · Ch 3 Pedale", f_by: "SMKOrgan (Giubiasco Mascioni 2008) sobre a base bare-metal SMK-37 Pro de OrganVave (Guilherme Ruppert) e Felucca (Leo Kuroshita, Hügelton Instruments)", a_smk: "SMK-37 Pro rodando SMKOrgan Giubiasco", f_panel1: "O painel interativo SMK-37 é baseado no simulador do", f_panel2: "por Chance Roth (GPL-3.0); o firmware por trás é o código C exato do SMKOrgan compilado em WebAssembly.", t_full: "Tela cheia", t_finish: "Acabamento: " },
-  en: { hdr_sub: "Mascioni 2008 · 22 stops · Tartini-Vallotti · WebMIDI", a_screen: "The screen", go_on: "Power On Organ", go_starting: "Starting…", go_ok: "On", nostart: "Could not start: ", nostart2: ". Use a recent Chrome or Edge (WebMIDI supported).", k_keys: "keys", k_pbank: "Pad Banks (GO+Acc / Pos+Ped / Setzer 1–16)", k_split: "Split (GO / POS / I+II / Ped+II)", k_faders: "Swell · Reverb Mix · Nave Size · Pipe Chiff", k_midi_ch: "Ch 1 GO · Ch 2 Positivo · Ch 3 Pedale", f_by: "SMKOrgan (Giubiasco Mascioni 2008) built on the bare-metal SMK-37 Pro base from OrganVave (Guilherme Ruppert) and Felucca (Leo Kuroshita, Hügelton Instruments)", a_smk: "SMK-37 Pro running SMKOrgan Giubiasco", f_panel1: "The interactive SMK-37 panel is based on the simulator of", f_panel2: "by Chance Roth (GPL-3.0); running behind it is the exact C code of SMKOrgan compiled to WebAssembly.", t_full: "Fullscreen", t_finish: "Finish: " },
+  pt: { hdr_sub: "Mascioni 2008 · HD ADPCM 9 Bancos · Tartini-Vallotti · WebMIDI", a_screen: "A tela", go_on: "Ligar Órgão", go_starting: "Ligando…", go_ok: "Ligado", nostart: "Não foi possível iniciar: ", nostart2: ". Use Chrome ou Edge atual (WebMIDI suportado).", k_keys: "teclas", k_pedal: "Pedal Auto-Bass (momentâneo)", k_split: "Layer GO+Aux / Split GO|Aux / Split Ped|Man", k_faders: "Swell · Pedale · Auxiliar II · Reverb", k_midi_ch: "Ch 1 GO · Ch 2 Auxiliar · Ch 3 Pedale · CC64 Auto-Bass", f_by: "SMKOrgan v0.2 ADPCM (Giubiasco Mascioni 2008) sobre a base bare-metal SMK-37 Pro de OrganVave (Guilherme Ruppert) e Felucca (Leo Kuroshita, Hügelton Instruments)", a_smk: "SMK-37 Pro rodando SMKOrgan Giubiasco", f_panel1: "O painel interativo SMK-37 é baseado no simulador do", f_panel2: "por Chance Roth (GPL-3.0); o firmware por trás é o código C exato do SMKOrgan compilado em WebAssembly.", t_full: "Tela cheia", t_finish: "Acabamento: " },
+  en: { hdr_sub: "Mascioni 2008 · HD ADPCM 9 Banks · Tartini-Vallotti · WebMIDI", a_screen: "The screen", go_on: "Power On Organ", go_starting: "Starting…", go_ok: "On", nostart: "Could not start: ", nostart2: ". Use a recent Chrome or Edge (WebMIDI supported).", k_keys: "keys", k_pedal: "Auto-Bass Pedal (momentary)", k_split: "Layer GO+Aux / Split GO|Aux / Split Ped|Man", k_faders: "Swell · Pedale · Aux II · Reverb", k_midi_ch: "Ch 1 GO · Ch 2 Aux · Ch 3 Pedale · CC64 Auto-Bass", f_by: "SMKOrgan v0.2 ADPCM (Giubiasco Mascioni 2008) built on the bare-metal SMK-37 Pro base from OrganVave (Guilherme Ruppert) and Felucca (Leo Kuroshita, Hügelton Instruments)", a_smk: "SMK-37 Pro running SMKOrgan Giubiasco", f_panel1: "The interactive SMK-37 panel is based on the simulator of", f_panel2: "by Chance Roth (GPL-3.0); running behind it is the exact C code of SMKOrgan compiled to WebAssembly.", t_full: "Fullscreen", t_finish: "Finish: " },
 };
 let LANG = (() => { try { const v = localStorage.getItem("organvave-lang"); if (v === "pt" || v === "en") return v; } catch (_) { /* (no storage) */ } return /^pt/i.test(navigator.language || "") ? "pt" : "en"; })();
 window.tr = (k) => (TXT[LANG] && TXT[LANG][k] !== undefined ? TXT[LANG][k] : TXT.en[k] !== undefined ? TXT.en[k] : k);
@@ -231,8 +231,17 @@ for (const [val, txt] of [
 const midiRefresh = el("button", "sim-pill", "↻ Reconectar MIDI");
 midiRefresh.type = "button";
 midiRefresh.style.cursor = "pointer";
+const pedBtn = el("button", "sim-pill", "🦶 Pedal Auto-Bass [Espaço]");
+pedBtn.type = "button";
+pedBtn.style.cursor = "pointer";
+const setAutoBass = (on) => {
+  pedBtn.className = on ? "sim-pill ok" : "sim-pill";
+  send({ type: "midi", data: [0xB0, 64, on ? 127 : 0] });
+};
+pedBtn.addEventListener("pointerdown", (e) => { e.preventDefault(); setAutoBass(true); });
+for (const ev of ["pointerup", "pointercancel", "pointerleave"]) pedBtn.addEventListener(ev, () => setAutoBass(false));
 const midiMon = el("span", "sim-mon", "MIDI IN: —");
-bar.append(audioBtn, midiBadge, midiMode, midiRefresh, midiMon);
+bar.append(audioBtn, pedBtn, midiBadge, midiMode, midiRefresh, midiMon);
 
 const shell = el("div", "smk-simulator-shell");
 let finishName = "";
@@ -330,14 +339,18 @@ const knobs = el("div", "sim-knobs");
   dial.addEventListener("wheel", (e) => { e.preventDefault(); turn(e.deltaY < 0 ? 1 : -1); }, { passive: false });
   box.append(el("span", "", `K${id + 1}`), dial, el("small", "", id >= 4 ? `KNOB ${id - 3}` : "")); knobs.append(box);
 });
-// the 16 pads: 1..8 the top row (hardware pads 0..7), 9..16 the bottom row
+// the 16 pads: 0..7 top row, 8..15 bottom row
+const PAD_LBL = [
+  "GO 1", "GO 2", "GO 3", "AX 1", "AX 2", "AX 3", "S1", "S2",
+  "PD 1", "PD 2", "PD 3", "GO",   "AX",   "PD",   "S3", "S4"
+];
 const padGrid = el("div", "sim-pads"), pads = [];
-for (let i = 0; i < 16; i++) { const b = el("button", "sim-pad", String(i + 1)); b.dataset.pad = String(i); b.setAttribute("aria-label", `Pad ${i + 1}`); wire(b, "pad", i); pads.push(b); padGrid.append(b); }
+for (let i = 0; i < 16; i++) { const b = el("button", "sim-pad", PAD_LBL[i]); b.dataset.pad = String(i); b.setAttribute("aria-label", `Pad ${i + 1} (${PAD_LBL[i]})`); wire(b, "pad", i); pads.push(b); padGrid.append(b); }
 center.append(knobs, padGrid);
 // the 4 faders: 0..127
 const faderRow = el("div", "sim-faders"), faders = [];
-let faderVals = [127, 76, 92, 70];
-const FADER_LABELS = ["SWELL", "REV", "NAVE", "CHIFF"];
+let faderVals = [127, 120, 112, 78];
+const FADER_LABELS = ["SWELL", "PED", "AUX", "REV"];
 for (let i = 0; i < 4; i++) {
   const label = el("label", "sim-fader", FADER_LABELS[i]), f = el("input");
   f.type = "range"; f.min = 0; f.max = 127; f.value = faderVals[i]; f.setAttribute("aria-label", FADER_LABELS[i]);
@@ -387,12 +400,16 @@ host.replaceChildren(toolbar, bar, shell);
 const TYPING = ["KeyA", "KeyW", "KeyS", "KeyE", "KeyD", "KeyF", "KeyT", "KeyG", "KeyY", "KeyH", "KeyU", "KeyJ", "KeyK", "KeyO", "KeyL", "KeyP", "Semicolon"];
 document.addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.target.closest("input,select,textarea")) return;
+  if (e.code === "Space") { e.preventDefault(); setAutoBass(true); return; }
   const i = TYPING.indexOf(e.code);
   if (i >= 0) { e.preventDefault(); press("q" + e.code, "key", 12 + i, 100, keys[12 + i]); }
   else if (e.code === "KeyZ") press("q" + e.code, "button", 4, 1, buttons[4]);
   else if (e.code === "KeyX") press("q" + e.code, "button", 5, 1, buttons[5]);
 });
-document.addEventListener("keyup", (e) => release("q" + e.code));
+document.addEventListener("keyup", (e) => {
+  if (e.code === "Space") { setAutoBass(false); return; }
+  release("q" + e.code);
+});
 function releaseAll() { for (const id of [...glides.keys()]) glideEnd(id); for (const o of [...owners.keys()]) release(o); }
 addEventListener("blur", releaseAll);
 document.addEventListener("visibilitychange", () => { if (document.hidden) releaseAll(); send({ type: "visible", on: !document.hidden }); });

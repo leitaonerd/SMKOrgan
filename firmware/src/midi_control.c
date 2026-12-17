@@ -114,23 +114,8 @@ static void org_midi_note(uint32_t ch, uint32_t note, uint32_t vel)
         return;
     if (vel && (TSEL->p[P_MUTE] || TSEL->eng_req != TSEL->engine))
         return;
-    if (man == 0u && org_patch[OP_SPLIT_MODE] >= 2u) {
-        uint32_t spt = 36u + org_ci(OP_SPLIT_PT, org_patch[OP_SPLIT_PT]);
-        uint32_t target_man = (org_patch[OP_SPLIT_MODE] == 3u) ? 2u : 1u;
-        uint32_t ks = org_key_of(target_man, note);
-        if (!vel && ((org_split_held[note >> 5] >> (note & 31u)) & 1u)) {
-            org_split_held[note >> 5] &= ~(1u << (note & 31u));
-            if (ks != 255u)
-                org_key(ks, 0);
-            return;
-        }
-        if (vel && note < spt) {
-            org_split_held[note >> 5] |= 1u << (note & 31u);
-            if (ks != 255u)
-                org_key(ks, 1);
-            return;
-        }
-    }
+    /* eng_organ.c handles Layer / Split GO|AUX / Split PED|MAN and Momentary Auto-Bass
+     * uniformly for both the SMK-37 keybed and MIDI Ch 1 (man == 0)! */
     k = org_key_of(man, note);
     if (k == 255u)
         return;
@@ -170,7 +155,7 @@ static int org_midi_cc(uint32_t ch, uint32_t cc, uint32_t value)
     }
     if (cc == 64u) {
         if (value >= 64u)
-            org_sustain = 1u;
+            org_sustain_on();
         else
             org_sustain_up();
         return 1;
