@@ -1,0 +1,165 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments
+// Node checks of the installer's JS (no browser, no hardware). Run from the repo root:
+//   node web/test_web.mjs
+// - fm1pkg.js: productOf and logicalImage on build/felucca.fwsc (skipped without a build)
+// - fm1ota.js: a full install and an unplug during the write against a simulated FM-1
+// (fm1backup.js: web/test_backup.mjs; the organ patch editor: web/test_editor_organ.mjs; the site: web/test_site.mjs)
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { logicalImage, productOf } from "./fm1pkg.js";
+import { Updater, pack7, unpack7 } from "./fm1ota.js";
+
+let failed = 0;
+const ok = (cond, what) => { console.log(`${what.padEnd(64)} ${cond ? "ok" : "FAIL"}`); if (!cond) failed++; };
+const eq = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+const py = (code, ...args) => execFileSync("python3", ["-c", code, ...args], { maxBuffer: 1 << 26 });
+const HERE = new URL(".", import.meta.url).pathname;
+const FW_ROOT = process.env.FELUCCA_ROOT || join(HERE, "..");   /* the tree with a ./build.sh build (the package check) */
+
+/* ------------------------------------------------------- packages: JS == Python --- */
+async function packages() {
+  const pkg = join(FW_ROOT, "build/felucca.fwsc");
+  if (!existsSync(pkg)) {
+    console.log("packages: skipped (run ./build.sh first)");
+    return;
+  }
+  const raw = readFileSync(pkg);
+  const logical = py(`import sys; raw = open(sys.argv[1], "rb").read()
+sys.stdout.buffer.write(b"".join(raw[i * 48:i * 48 + 47] for i in range(20)) + raw[960:])`, pkg);
+  ok(eq(logicalImage(raw), logical), "fm1pkg.js logicalImage");
+  ok(/^FM-1_8\d\d$/.test(productOf(raw)), "fm1pkg.js productOf");
+}
+
+/* ------------------------------------------------- update protocol (fm1ota.js) --- */
+const HS = [0xF0, 0x00, 0x32, 0x45, 0x00, 0x00, 0x00, 0x40, 0x7F, 0xF7];
+const UPGRADE = [0xF0, 0x22, 0x24, 0x35, 0x7F, 0xF7];
+
+/* an FM-1 on WebMIDI: identity, then "device asks, host answers" reads of the image */
+class FakeFM1 {
+  constructor(image, { unplugAfter = Infinity, run = "Felucca", ota = "Felucca Update", back = null } = {}) {
+    this.image = image; this.unplugAfter = unplugAfter; this.served = 0; this.bad = 0;
+    this.runName = run; this.otaName = ota;                    // the USB names: "Felucca" / "Felucca Update" (until v1.4.27), "FMini-1" / "FMini-1 Update" (v1.4.28+)
+    this.back = back || ["FM-1_900", run];                     // (the SMK-37 layer: the identity and name it comes back with)
+    this.access = { inputs: new Map(), outputs: new Map() };
+    this.boot("FM-1_015", "FM-1");
+  }
+  boot(identity, name) {
+    this.identity = identity; this.waiting = null; this.queue = [];
+    for (const m of [this.access.inputs, this.access.outputs]) { for (const p of m.values()) p.state = "disconnected"; m.clear(); }
+    const id = Math.random().toString(36).slice(2);
+    this.input = { id: "i" + id, name, state: "connected", onmidimessage: null, open: async () => {} };
+    this.output = { id: "o" + id, name, state: "connected", open: async () => {}, send: (d) => {
+      if (this.output.state !== "connected") throw new Error("InvalidStateError");
+      setTimeout(() => this.rx(Array.from(d)), 1);
+    } };
+    this.access.inputs.set(this.input.id, this.input);
+    this.access.outputs.set(this.output.id, this.output);
+  }
+  tx(bytes) { const i = this.input; setTimeout(() => { if (i.state === "connected" && i.onmidimessage) i.onmidimessage({ data: Uint8Array.from(bytes) }); }, 1); }
+  rx(d) {
+    if (eq(d, HS)) {
+      const t = [...new TextEncoder().encode(this.identity)];
+      const body = [0, 0x59, 0x11, 0, 0, 0, ...t, ...new Array(28 - t.length).fill(0)];
+      this.tx([0xF0, ...pack7(body), 0xF7]);
+    } else if (eq(d, UPGRADE)) {
+      this.queue = this.identity.startsWith("ota-")
+        ? [...Array.from({ length: 6 }, (_, k) => [k * 512, 512]), [0xF0000000, 8]]
+        : [[0, 64], [0x40, 160], [0x1000, 512], [0xE0000000, 8]];
+      this.next();
+    } else if (this.waiting) {
+      const u = unpack7(d.slice(1, -1));
+      const [addr, len] = this.waiting;
+      const got = u.slice(14, 14 + (addr >= 0xE0000000 ? 8 : len));
+      const want = addr >= 0xE0000000 ? [...new TextEncoder().encode("success"), 0] : Array.from(this.image.subarray(addr, addr + len));
+      if (!eq(got, want)) this.bad++;
+      this.waiting = null;
+      this.served++;
+      if (this.served >= this.unplugAfter) { this.input.state = this.output.state = "disconnected"; return; }
+      if (addr === 0xE0000000) setTimeout(() => this.boot("ota-FM-1_900", this.otaName), 300);
+      else if (addr === 0xF0000000) setTimeout(() => this.boot(...this.back), 300);
+      else this.next();
+    }
+  }
+  next() {
+    const r = this.queue.shift();
+    if (!r) return;
+    this.waiting = r;
+    const [addr, len] = r;
+    const u = [0, 0x59, 0x30, 0, 0, 0, 0, addr & 0xFF, (addr >>> 8) & 0xFF, (addr >>> 16) & 0xFF, (addr >>> 24) & 0xFF, len & 0xFF, len >> 8, 0];
+    let s = 0;
+    for (let i = 6; i < 14; i++) s += u[i];
+    u.push(~s & 0xFF);
+    this.tx([0xF0, ...pack7(u), 0xF7]);
+  }
+}
+
+async function updater() {
+  const image = Uint8Array.from({ length: 0x2000 }, (_, i) => (i * 7) & 0xFF);
+  const dev = new FakeFM1(image);
+  const steps = [];
+  const got = await new Updater(dev.access).install(image, "FM-1_900", (k) => steps.push(k));
+  ok(got === "FM-1_900" && dev.bad === 0 && steps.includes("write") && steps.at(-1) === "done",
+    `fm1ota.js: install: running firmware -> loader -> Felucca (${dev.served} reads)`);
+
+  /* the USB names the firmware has had: the update loader ("FMini-1 Update" since v1.4.29) must be found by its name too */
+  for (const [run, ota] of [["FMini-1", "FMini-1 Update"], ["Felucca", "FMini-1 Update"], ["FM-1", "Felucca Update"]]) {
+    const dn = new FakeFM1(image, { run, ota });
+    dn.boot("FM-1_015", run);
+    const gn = await new Updater(dn.access).install(image, "FM-1_900").then((v) => v, (x) => x.code || String(x));
+    ok(gn === "FM-1_900" && dn.bad === 0, `fm1ota.js: install through the ports "${run}" -> "${ota}" -> "${run}" (${gn})`);
+    const dr = new FakeFM1(image, { run, ota });
+    dr.boot("ota-FM-1_900", ota);
+    ok(await new Updater(dr.access).resume(image, null, "FM-1_900") === true, `fm1ota.js: resume finds the loader named "${ota}"`);
+  }
+
+  /* another custom firmware's USB name: not found by name, found when the player picks the port */
+  {
+    const dx = new FakeFM1(image, { run: "FM-1 Midi", ota: "FMini-1 Update" });
+    dx.boot("FM-1_015", "Acme Synth");
+    const e0 = await new Updater(dx.access).install(image, "FM-1_900").then(() => null, (x) => x);
+    ok(e0 && e0.code === "notfound", "fm1ota.js: another firmware's port name -> 'notfound'");
+    const up = new Updater(dx.access); up.portName = "Acme Synth";
+    const gx = await up.install(image, "FM-1_900").then((v) => v, (x) => x.code || String(x));
+    ok(gx === "FM-1_900", `fm1ota.js: ...found through the port the player picked (${gx})`);
+  }
+
+  const dev2 = new FakeFM1(image, { unplugAfter: 3 });
+  dev2.boot("ota-FM-1_900", "Felucca Update");
+  const t0 = Date.now();
+  const done = await new Updater(dev2.access).resume(image, null, "FM-1_900");
+  ok(done === false && Date.now() - t0 < 6000, "fm1ota.js: unplugged during the write -> stops at once");
+  /* resume() checks the loader's model against the package, as install() checks the running firmware */
+  const smkOta = new FakeFM1(image);
+  smkOta.boot("ota-SMK-37 Pro_900", "Felucca Update");
+  const m1 = await new Updater(smkOta.access).resume(image, null, "FM-1_900").then(() => null, (x) => x);
+  ok(m1 && m1.code === "model" && smkOta.served === 0, "fm1ota.js: an SMK-37 Pro in update mode is never given an FM-1 package ('model')");
+  const fm1Ota = new FakeFM1(image);
+  fm1Ota.boot("ota-FM-1_900", "Felucca Update");
+  const m3 = await new Updater(fm1Ota.access).resume(image, null, "SMK-37 Pro_900").then(() => null, (x) => x);
+  ok(m3 && m3.code === "model" && fm1Ota.served === 0, "fm1ota.js: an FM-1 in update mode is never given an SMK package ('model')");
+  const noPkg = new FakeFM1(image);
+  noPkg.boot("ota-FM-1_900", "Felucca Update");
+  const m2 = await new Updater(noPkg.access).resume(image).then(() => null, (x) => x);
+  ok(m2 && m2.code === "model" && noPkg.served === 0, "fm1ota.js: resume without the package's identity writes nothing");
+  const elite = new FakeFM1(image);
+  elite.boot("ota-SMK-37 Elite_900", "Felucca Update");
+  const m4 = await new Updater(elite.access).resume(image, null, "SMK-37 Pro_900").then(() => null, (x) => x);
+  ok(m4 && m4.code === "model" && elite.served === 0, "fm1ota.js: an SMK-37 Elite in update mode is never given an SMK-37 Pro package ('model')");
+  const smkPro = new FakeFM1(image, { back: ["SMK-37 Pro_900", "Felucca"] });
+  smkPro.boot("ota-SMK-37 Pro_900", "Felucca Update");
+  const r3 = await new Updater(smkPro.access).resume(image, null, "SMK-37 Pro_900");
+  ok(r3 === true && smkPro.served > 0 && smkPro.bad === 0, "fm1ota.js: resume: an SMK-37 Pro in update mode takes an SMK-37 Pro package");
+
+  const dev3 = new FakeFM1(image, { unplugAfter: 2 });
+  const e = await new Updater(dev3.access).install(image, "FM-1_900").then(() => null, (x) => x);
+  ok(e && e.code === "lost", "fm1ota.js: unplugged in step 1 -> error code 'lost'");
+  const e2 = await new Updater({ inputs: new Map(), outputs: new Map() }).install(image, "FM-1_900").then(() => null, (x) => x);
+  ok(e2 && e2.code === "notfound", "fm1ota.js: no device -> error code 'notfound'");
+}
+
+await packages();
+await updater();
+console.log(failed ? `WEB TESTS FAILED (${failed})` : "web tests passed");
+process.exit(failed ? 1 : 0);

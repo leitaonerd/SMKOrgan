@@ -1,0 +1,559 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-only
+     OrganVave's patch editor (0.5.0): the organ's drawbars and tuning over USB MIDI, with the protocol of
+     web/EDITOR_PROTOCOL.md "Organ patch (85-86)". Standalone: no library; open it from the site's editor/ folder. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>OrganVave · patch editor</title>
+<style>
+  :root { --bg: #0b0806; --wood: #6b3a1f; --wood2: #8a4b26; --chrome: #c9c4bb; --cream: #efe6d2; --orange: #ff6a13; --dim: #a59a88;
+          --panel: #1a120c; --warn: #e0a030; --ok: #8fbf6a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--cream); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 20px 16px 48px; }
+  h1 { font-size: 24px; margin: 0 0 4px; } h1 b { color: var(--orange); font-style: italic; }
+  h2 { font-size: 16px; margin: 0 0 10px; color: var(--orange); letter-spacing: .03em; }
+  a { color: var(--orange); }
+  .rail { height: 10px; margin: 0 0 18px; border-radius: 3px; background: linear-gradient(180deg, var(--wood2), var(--wood) 60%, #3d2010); }
+  .panel { background: var(--panel); border: 1px solid #3a2a1c; border-radius: 6px; padding: 14px 16px; margin: 12px 0; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+  button { background: #2a1d12; color: var(--cream); border: 1px solid #5a4330; border-radius: 4px; padding: 8px 14px; font: inherit; cursor: pointer; }
+  button.go { background: var(--orange); color: #1a0a02; border-color: var(--orange); font-weight: 700; }
+  button:disabled { opacity: .45; cursor: default; }
+  select { background: #120c07; color: var(--cream); border: 1px solid #5a4330; border-radius: 4px; padding: 6px; font: inherit; }
+  .status { min-height: 1.5em; color: var(--dim); font-size: 14px; margin: 6px 0 0; }
+  .status.bad { color: var(--warn); } .status.ok { color: var(--ok); }
+  .bars { display: grid; grid-template-columns: repeat(9, 1fr); gap: 6px; }
+  .bar { display: flex; flex-direction: column; align-items: center; font-size: 12px; color: var(--dim); }
+  /* a drawbar: 0 at the top, 8 at the bottom; the volume grows downward (the input is turned 180 degrees) */
+  .bar input { writing-mode: vertical-lr; direction: rtl; transform: rotate(180deg); width: 26px; height: 150px; accent-color: var(--orange); margin: 4px 0; }
+  #pedal { grid-template-columns: repeat(2, 1fr); max-width: 200px; }   /* the pedal has two drawbars: 16' and 8' */
+  .bar output { color: var(--cream); font-weight: 700; }
+  .set h4, #advgroups h4 { font-size: 12px; margin: 14px 0 2px; color: var(--chrome); font-weight: 600; }
+  .set { margin-top: 14px; } .set h3 { font-size: 13px; margin: 0 0 4px; color: var(--chrome); font-weight: 600; letter-spacing: .05em; text-transform: uppercase; }
+  .note { font-size: 13px; color: var(--dim); }
+  label.chk { display: inline-flex; gap: 6px; align-items: center; }
+  @media (max-width: 520px) { .bar input { height: 120px; } .bars { gap: 3px; } .bar { font-size: 10px; } }
+</style>
+</head>
+<body>
+<main>
+  <h1><b>Organ</b>Vave-1 · patch editor</h1>
+  <div class="rail"></div>
+  <div class="panel">
+    <h2>Device</h2>
+    <div class="row">
+      <button id="connect" class="go">Connect</button>
+      <select id="ports" hidden></select>
+      <span id="dev" class="note">not connected</span>
+    </div>
+    <p id="status" class="status" role="status">Connect the FM-1 with its USB cable. Chrome or Edge, on https or localhost.</p>
+  </div>
+
+  <div class="panel">
+    <h2>Patch</h2>
+    <div class="row">
+      <label>Source
+        <select id="source" disabled>
+          <option value="0">Instrument (the live patch)</option>
+          <option value="2:0">Factory 1</option><option value="2:1">Factory 2</option><option value="2:2">Factory 3</option>
+          <option value="2:3">Factory 4</option><option value="2:4">Factory 5</option><option value="2:5">Factory 6</option>
+          <option value="2:6">Factory 7</option><option value="2:7">Factory 8</option>
+          <option value="2:8">Factory 9</option><option value="2:9">Factory 10</option><option value="2:10">Factory 11</option><option value="2:11">Factory 12</option><option value="2:12">Factory 13</option><option value="2:13">Factory 14</option><option value="2:14">Factory 15</option><option value="2:15">Factory 16</option>
+        </select>
+      </label>
+      <button id="read" disabled>Read</button>
+      <button id="send" class="go" disabled>Send to instrument</button>
+    </div>
+    <p class="note">Reading a factory patch copies it here. Each change is sent to the instrument's live patch as you make it, so the
+      sound follows the control; "Send to instrument" sends the whole patch again. Nothing is saved to flash: a user preset keeps its patch when you store it on the device.</p>
+
+    <div class="set"><h3>Upper manual</h3><div class="bars" id="upper"></div></div>
+    <div class="set"><h3>Lower manual (stored; sounds with 0.4.0)</h3><div class="bars" id="lower"></div></div>
+    <div class="set"><h3>Pedals: 16′ and 8′ (stored; sounds with 0.4.0)</h3><div class="bars" id="pedal"></div></div>
+
+    <div class="set row">
+      <label>Tuning
+        <select id="temp">
+          <option value="0">Gear 60 Hz</option><option value="1">Gear 50 Hz</option><option value="2">Equal temperament</option>
+        </select>
+      </label>
+    </div>
+
+    <div class="set row">
+      <label class="chk"><input type="checkbox" id="perc"> Percussion (0.2.0: the swell x 0.605 unless soft; the 1' muted)</label>
+      <label class="chk"><input type="checkbox" id="psoft"> Soft</label>
+      <label class="chk"><input type="checkbox" id="pfast"> Fast (1 s, not 4 s)</label>
+      <label class="chk"><input type="checkbox" id="psel"> 2 2/3' third (not 4' second)</label>
+    </div>
+    <div class="set row">
+      <label>Vibrato / chorus
+        <select id="vib">
+          <option value="0">Off</option><option value="1">Vibrato 1</option><option value="2">Vibrato 2</option>
+          <option value="3">Vibrato 3</option><option value="4">Chorus 1</option><option value="5">Chorus 2</option>
+          <option value="6">Chorus 3</option>
+        </select>
+      </label>
+      <label><input type="checkbox" id="vibUp" checked> upper manual through it</label>
+      <label><input type="checkbox" id="vibLo" checked> lower manual through it</label>
+      <span class="note">one scanner for both manuals, as setBfree; the pedals never</span>
+    </div>
+
+    <div class="set"><h3>Rotary speaker (0.3.0)</h3></div>
+    <div class="set row">
+      <label class="chk"><input type="checkbox" id="rot"> Rotary on</label>
+      <label>Model
+        <select id="rmodel"><option value="1">122</option></select>
+      </label>
+      <label>Speed
+        <select id="rspeed"><option value="0">Stop</option><option value="1">Slow</option><option value="2">Fast</option></select>
+      </label>
+      <label>Horn
+        <select id="rhorn"><option value="0">Normal</option><option value="1">Sharp</option></select>
+      </label>
+    </div>
+    <div class="set row">
+      <label>Mic angle
+        <select id="rmic">
+          <option value="0">Wide (180°)</option><option value="1">150°</option><option value="2">120°</option>
+          <option value="3">90°</option><option value="4">60°</option><option value="5">30°</option><option value="6">Narrow (0°)</option>
+        </select>
+      </label>
+      <label>Mic distance
+        <select id="rmicd"><option value="0">Normal (42 cm)</option><option value="1">Close (18 cm)</option></select>
+      </label>
+      <label>Horn level
+        <input type="range" id="rbal" min="0" max="8" step="1"> <output id="rbalo"></output>
+      </label>
+    </div>
+    <div class="set row">
+      <label>Horn slow speed
+        <input type="range" id="rhs" min="0" max="8" step="1"> <output id="rhso"></output>
+      </label>
+      <label>Horn fast speed
+        <input type="range" id="rhf" min="0" max="8" step="1"> <output id="rhfo"></output>
+      </label>
+      <label>Drum slow speed
+        <input type="range" id="rds" min="0" max="8" step="1"> <output id="rdso"></output>
+      </label>
+      <label>Drum fast speed
+        <input type="range" id="rdf" min="0" max="8" step="1"> <output id="rdfo"></output>
+      </label>
+    </div>
+    <div class="set row">
+      <label>Horn ramp up (acceleration time)
+        <input type="range" id="rhr" min="0" max="8" step="1"> <output id="rhro"></output>
+      </label>
+      <label>Horn ramp down (deceleration time)
+        <input type="range" id="rhd" min="0" max="8" step="1"> <output id="rhdo"></output>
+      </label>
+      <label>Drum ramp up (acceleration time)
+        <input type="range" id="rdr" min="0" max="8" step="1"> <output id="rdro"></output>
+      </label>
+      <label>Drum ramp down (deceleration time)
+        <input type="range" id="rdd" min="0" max="8" step="1"> <output id="rddo"></output>
+      </label>
+    </div>
+
+    <div class="set"><h3>Drive (0.3.0, types and tone 0.9.2)</h3></div>
+    <div class="set row">
+      <label>Type
+        <select id="dtype"><option value="2">Tube Drive (warm)</option><option value="3">Distortion (JCM900 style)</option><option value="4">Soft Tube (gentle valve)</option><option value="5">Screamer (mid boost, no diodes)</option><option value="6">Hard Clip</option><option value="7">Tight Tube (12AX7 stage model, tight bass)</option><option value="8">Extreme (setBfree overdrive, float)</option></select>
+      </label>
+      <label>Gain
+        <input type="range" id="dgain" min="0" max="100" step="1"> <output id="dgaino"></output>
+      </label>
+      <label>Treble
+        <input type="range" id="dtreb" min="-5" max="5" step="1"> <output id="dtrebo"></output>
+      </label>
+      <label>Middle
+        <input type="range" id="dmid" min="-5" max="5" step="1"> <output id="dmido"></output>
+      </label>
+      <label>Bass
+        <input type="range" id="dbass" min="-5" max="5" step="1"> <output id="dbasso"></output>
+      </label>
+      <label>Output
+        <input type="range" id="dout" min="0" max="8" step="1"> <output id="douto"></output>
+      </label>
+    </div>
+
+    <div class="set"><h3>Equaliser (0.5.0)</h3></div>
+    <div class="set row">
+      <label>Low (120 Hz shelf)
+        <input type="range" id="eqlow" min="-12" max="12" step="1"> <output id="eqlowo"></output>
+      </label>
+      <label>Mid
+        <input type="range" id="eqmid" min="-12" max="12" step="1"> <output id="eqmido"></output>
+      </label>
+      <label>Mid frequency
+        <select id="eqfreq"></select>
+      </label>
+      <label>High (4 kHz shelf)
+        <input type="range" id="eqhigh" min="-12" max="12" step="1"> <output id="eqhigho"></output>
+      </label>
+    </div>
+
+    <div id="advbox">
+      <div class="set"><h3>Advanced (0.9.4: setBfree's tone generator)</h3></div>
+      <p class="note">The steps the panel's PRESET SETTINGS page (ADVANCED EDIT until 0.9.77) shows. The middle of each slider is setBfree's default; an older patch reads as the
+        defaults. The release click level acts with the CLICK release model.</p>
+      <div id="advgroups"></div>
+    </div>
+  </div>
+</main>
+
+<script>
+// ---- the protocol (web/EDITOR_PROTOCOL.md): F0 7D 46 4C <cmd> <args> F7
+const CMD = { INFO: 1, ORG_GET: 85, ORG_PUT: 86 };
+const ORG_PSIZE = 96, ORG_PSIZE_OLD = 64, OP_LB = 9, OP_PB = 18, OP_TEMP = 27, OP_PERC = 29, OP_PERC_SOFT = 30,
+      OP_PERC_FAST = 31, OP_PERC_SEL = 32, OP_VIB = 33, OP_VIB_UP = 86, OP_VIB_LO = 87, OP_VIB_ROUTE = 88, OP_ROT = 34, OP_ROT_MODEL = 35, OP_ROT_SPEED = 36,
+      OP_ROT_HORN = 37, OP_ROT_MIC = 38, OP_ROT_BAL = 39, OP_ROT_MICD = 93, OP_ROT_HDEC = 94, OP_ROT_DDEC = 95, OP_DRV = 40, OP_DRV_GAIN = 41, OP_EQ = 43, OP_EQ_LOW = 44, OP_EQ_MID = 45, OP_EQ_FREQ = 46, OP_EQ_HIGH = 47,
+      OP_DRV_TYPE = 48, OP_DRV_TONE = 49, OP_DRV_OUT = 50, OP_ROT_HSLOW = 51, OP_ROT_HFAST = 52, OP_ROT_DSLOW = 53, OP_ROT_DFAST = 54,
+      OP_ROT_HRAMP = 55, OP_ROT_DRAMP = 56, OP_TUNING = 57, OP_SC_V3 = 81, OP_SPLIT_PT = 83, PUT_MAX = 48,
+      OP_DRV_TREB = 90, OP_DRV_MID = 91, OP_DRV_BASS = 92;   // 0.9.44: the drive's tone stack, -5 .. +5 (c11), in place of TONE (49, now 0)
+// the equaliser's bytes: zero is flat. A gain byte s is s dB up to 12 and s - 25 above; the frequency byte f is the index (f + 5) % 12 of
+// this list (0 is 900 Hz)
+const EQ_HZ = [160, 225, 320, 450, 640, 900, 1280, 1800, 2560, 3600, 5100, 7200];
+const eqDb = (s) => (s <= 12 ? s : s - 25), eqByte = (db) => (db >= 0 ? db : db + 25);
+const eqFidx = (f) => (f + 5) % 12, eqFbyte = (i) => (i + 7) % 12;
+// the nine-step bytes (0.9.2): zero is the default, which sits in the middle. The index the sliders show (0..8, 4 the default) is
+// (byte + 4) % 9, and a byte is (index + 5) % 9. The Leslie's speeds go 12 % a step and its ramps x1.4 a step (the firmware's tables)
+const c9 = (b) => (b + 4) % 9, b9 = (i) => (i + 5) % 9;
+// 0.9.44: the tone stack's bytes, -5 .. +5 with 0 flat (1..5 up, 6..10 down: s - 11); an old TONE (byte 49) becomes the TREBLE, as the device does
+const c11 = (b) => (b <= 5 ? b : b <= 10 ? b - 11 : 0), b11 = (v) => (v >= 0 ? v : v + 11);
+const TONE2TREB = [-5, -4, -3, -2, 0, 2, 3, 4, 5];
+function toneMigrate(p) {
+  if (p[OP_DRV_TONE]) {
+    if (!p[OP_DRV_TREB] && !p[OP_DRV_MID] && !p[OP_DRV_BASS] && p[OP_DRV_TONE] <= 8) p[OP_DRV_TREB] = b11(TONE2TREB[c9(p[OP_DRV_TONE])]);
+    p[OP_DRV_TONE] = 0;
+  }
+}
+const ROT_SPF = [163, 182, 204, 229, 256, 287, 321, 360, 403], ROT_RTF = [67, 93, 131, 183, 256, 358, 502, 702, 983];
+const SPEEDS = [["rhs", OP_ROT_HSLOW, 672], ["rhf", OP_ROT_HFAST, 6500], ["rds", OP_ROT_DSLOW, 600], ["rdf", OP_ROT_DFAST, 5955]];
+const RAMPS = [["rhr", OP_ROT_HRAMP, 1500000, 2], ["rhd", OP_ROT_HDEC, 3000000, 2], ["rdr", OP_ROT_DRAMP, 4127000, 1], ["rdd", OP_ROT_DDEC, 1371000, 2]];
+// ADVANCED EDIT (0.9.4, the bytes 57..81; 0.9.5 adds 82 and 83, the split): [op, label, n steps, default step, text of a step]. A byte is (step - default) mod n, so a
+// zero byte is the default. (0.15.0: the old crosstalk switch 28 and the click gains 84 and 85 are reserved. 0.16.0: the crosstalk settings 64..69 are live. 0.17.0: 84 is the crosstalk on / off.)
+const ENVM = ["Click", "Cosine", "Linear", "Shelf"];
+const NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const noteName = (i) => NOTES[(36 + i) % 12] + (Math.floor((36 + i) / 12) - 1);
+const pct20 = (i) => i * 5 + " %";
+const pct40 = (i) => (i * 2.5).toFixed(1).replace(/\.0$/, "") + " %", smp = (i) => Math.floor(i * 16 / 5) + " samples";
+const secs = (i) => ((i + 1) / 10).toFixed(1) + " s";
+const ADV_GROUPS = [
+  ["Key click and tuning", [
+    [57, "Tuning (A4)", 128, 64, (i) => (408 + i / 2).toFixed(1) + " Hz"],
+    [59, "Attack click level (0.9.5: 100 % is twice setBfree's)", 41, 20, pct20],
+    [63, "Release click level (0.9.5: 50 % is twice setBfree's; the Click release model)", 41, 20, pct40]]],
+  ["Keyboard split (MIDI on the upper channel)", [
+    [82, "Split (off, or the notes of the upper channel below the point also play the lower manual and the pedals)", 2, 0, (i) => (i ? "On" : "Off")],
+    [83, "Split point (the lowest note of the upper manual)", 61, 19, noteName]]],
+  ["Percussion", [
+    [70, "Fast decay", 100, 9, secs],
+    [71, "Slow decay", 100, 39, secs],
+    [72, "Normal level", 13, 0, (i) => -i + " dB"],
+    [73, "Soft level", 13, 6, (i) => -i + " dB"],
+    [74, "Gain", 45, 22, (i) => (i / 2).toFixed(1)],
+    [77, "Muted drawbar", 10, 9, (i) => (i ? FOOT[i - 1] : "none")]]],
+  ["Scanner vibrato", [
+    [78, "Vibrato rate", 73, 13, (i) => (4 + i / 4).toFixed(2) + " Hz"],
+    [79, "Depth, vibrato 1 / chorus 1", 25, 6, (i) => (i / 2).toFixed(1) + " samples"],
+    [80, "Depth, vibrato 2 / chorus 2", 25, 12, (i) => (i / 2).toFixed(1) + " samples"],
+    [81, "Depth, vibrato 3 / chorus 3", 25, 18, (i) => (i / 2).toFixed(1) + " samples"]]],
+  ["Crosstalk (LEAKAGE, 0.18.3)", [
+    [85, "LEAKAGE: 0 the crosstalk off; 1 .. 100 the compartment, the wiring and the terminal strip together (-60 .. -20 dB)", 101, 26, (i) => (i ? String(i) : "OFF")]]]];
+const ADVC = [];                                     // { op, n, d, fmt, inp, out } of each slider
+
+const speedText = (i, base) => Math.floor(((base * ROT_SPF[i]) >> 8) * 3 / 50) + " rpm";
+const rampText = (i, base, dec) => ((((base >> 4) * ROT_RTF[i]) >> 4) / 1e6).toFixed(dec) + " s";
+const FOOT = ["16′", "5⅓′", "8′", "4′", "2⅔′", "2′", "1⅗′", "1⅓′", "1′"];
+const $ = (id) => document.getElementById(id);
+
+let dev = null;           // { input, output, name }
+let waiter = null;        // { cmd, resolve, timer } for the one request in flight
+let patch = null;         // the 96 bytes last read or edited (the sanitized layout is the device's)
+let psize = ORG_PSIZE;    // what the device holds: 96 (0.9.4), or 64 (an older firmware: no ADVANCED EDIT)
+let busy = false;
+
+const say = (text, kind = "") => { $("status").textContent = text; $("status").className = "status " + kind; };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function onMidi(e) {
+  // a SysEx arrives whole; MIDI realtime bytes may sit inside it and are dropped
+  const d = [...e.data].filter((b) => b < 0xF8 || b === 0xF7 || b === 0xF0);
+  if (d[0] !== 0xF0 || d[1] !== 0x7D || d[2] !== 0x46 || d[3] !== 0x4C || !waiter || waiter.cmd !== d[4]) return;
+  const w = waiter; waiter = null; clearTimeout(w.timer);
+  w.resolve(d.slice(5, d.indexOf(0xF7, 5) < 0 ? d.length : d.indexOf(0xF7, 5)));
+}
+
+// one request, one reply with the same command; no reply within 1.2 s is an error
+function request(cmd, args = [], ms = 1200) {
+  return new Promise((resolve, reject) => {
+    if (!dev) return reject(new Error("not connected"));
+    const timer = setTimeout(() => { waiter = null; reject(new Error("no reply from the device")); }, ms);
+    waiter = { cmd, resolve, timer };
+    try { dev.output.send([0xF0, 0x7D, 0x46, 0x4C, cmd, ...args, 0xF7]); }
+    catch (err) { clearTimeout(timer); waiter = null; reject(err); }
+  });
+}
+
+const RC = { 1: "the device refused the arguments", 2: "that patch is not an organ patch" };
+
+async function connect() {
+  if (!navigator.requestMIDIAccess) return say("This browser has no Web MIDI. Use Chrome or Edge.", "bad");
+  let access;
+  try { access = await navigator.requestMIDIAccess({ sysex: true }); }
+  catch (_) { return say("MIDI access was refused. Allow it in the browser and try again.", "bad"); }
+  const pairs = [];
+  for (const input of access.inputs.values()) {
+    const output = [...access.outputs.values()].find((o) => o.name === input.name && o.state !== "disconnected");
+    if (output && input.state !== "disconnected") pairs.push({ input, output, name: input.name });
+  }
+  // the FM-1 by name first; otherwise the player picks the port
+  const likely = pairs.filter((p) => /fm-1|fmini|felucca|organvave|usb-midi|composite|sinco/i.test(p.name || ""));
+  const choice = likely.length === 1 ? likely[0] : (likely[0] || pairs[0]);
+  if (!choice) return say("No MIDI port found. Plug the FM-1 in with its USB cable.", "bad");
+  if (pairs.length > 1) {
+    const sel = $("ports"); sel.hidden = false; sel.innerHTML = "";
+    pairs.forEach((p, i) => { const o = document.createElement("option"); o.value = i; o.textContent = p.name; sel.appendChild(o); });
+    sel.value = pairs.indexOf(choice);
+    sel.onchange = () => open(pairs[Number(sel.value)]);
+  }
+  await open(choice);
+}
+
+async function open(p) {
+  if (dev) dev.input.onmidimessage = null;
+  dev = null; setEnabled(false);
+  try { await p.input.open(); await p.output.open(); } catch (_) { return say("Could not open the MIDI port.", "bad"); }
+  p.input.onmidimessage = onMidi;
+  dev = p;
+  // INFO's tail says the firmware has the organ patch: 4F 01 ORG_PSIZE at the end of the reply (the F7 is not in r); 64 is 0.1.0 .. 0.9.3
+  let info_psize = 0;
+  try {
+    const info = await request(CMD.INFO, [], 1500);
+    const n = info.length;
+    info_psize = info[n - 1];
+    if (!(info[n - 3] === 0x4F && info[n - 2] === 1 && (info[n - 1] === ORG_PSIZE || info[n - 1] === ORG_PSIZE_OLD))) {
+      dev = null; return say("The device answers, but its firmware has no organ patch. Install OrganVave 0.1.0 or later.", "bad");
+    }
+  } catch (err) { dev = null; return say("The device did not answer: " + err.message + ". Check the cable and the port.", "bad"); }
+  psize = info_psize;
+  $("advbox").hidden = psize < ORG_PSIZE;
+  $("dev").textContent = p.name;
+  setEnabled(true);
+  await readPatch();
+}
+
+function setEnabled(on) {
+  for (const id of ["source", "read", "send"]) $(id).disabled = !on || busy;
+  $("connect").textContent = on ? "Reconnect" : "Connect";
+}
+
+// ORG_GET: target, index. Reply: target, index, rc, then the patch's 96 bytes (64 from an older firmware) when rc = 0
+async function fetchPatch(target, index) {
+  const r = await request(CMD.ORG_GET, [target, index]);
+  if (r[2] !== 0) throw new Error(RC[r[2]] || "rc " + r[2]);
+  const got = Array.from(r.slice(3, 3 + psize));
+  while (got.length < ORG_PSIZE) got.push(0);        // (an older firmware: the ADVANCED bytes are the defaults)
+  return got;
+}
+
+async function readPatch() {
+  if (busy || !dev) return;
+  busy = true; setEnabled(true);
+  try {
+    // the source: "0" the instrument's patch (target 0), "2:n" factory patch n (target 2)
+    const parts = $("source").value.split(":").map(Number);
+    const target = parts.length === 2 ? parts[0] : 0, index = parts.length === 2 ? parts[1] : 0;
+    patch = await fetchPatch(target, index);
+    showPatch();
+    say("Read " + $("source").selectedOptions[0].textContent + ".", "ok");
+  } catch (err) { say("Read failed: " + err.message, "bad"); }
+  finally { busy = false; setEnabled(!!dev); }
+}
+
+// the sliders: the nine drawbars of each manual, the pedal's two (16' and 8', FOOT 0 and 2), 0 out .. 8 full
+function buildBars() {
+  const all = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+  for (const [id, base, ks] of [["upper", 0, all], ["lower", OP_LB, all], ["pedal", OP_PB, [0, 2]]]) {
+    const host = $(id);
+    host.innerHTML = "";
+    for (const k of ks) {
+      const f = FOOT[k];
+      const w = document.createElement("label"); w.className = "bar";
+      const out = document.createElement("output");
+      const inp = document.createElement("input");
+      inp.type = "range"; inp.min = 0; inp.max = 8; inp.step = 1; inp.dataset.index = base + k;
+      inp.setAttribute("aria-label", id + " " + f);
+      inp.oninput = () => { if (!patch) return; patch[base + k] = Number(inp.value); out.textContent = inp.value; live(); };
+      w.append(out, inp, f);
+      host.appendChild(w);
+      w._out = out; w._inp = inp;
+    }
+  }
+}
+
+function buildAdv() {
+  const host = $("advgroups");
+  host.innerHTML = "";
+  for (const [title, rows] of ADV_GROUPS) {
+    const h = document.createElement("h4"); h.textContent = title; host.appendChild(h);
+    const box = document.createElement("div"); box.className = "set row"; host.appendChild(box);
+    for (const [op, label, n, d, fmt] of rows) {
+      const w = document.createElement("label");
+      const out = document.createElement("output");
+      const inp = document.createElement("input");
+      inp.type = "range"; inp.min = 0; inp.max = n - 1; inp.step = 1; inp.value = d;
+      inp.setAttribute("aria-label", label);
+      const c = { op, n, d, fmt, inp, out };
+      inp.oninput = () => { if (!patch) return; patch[op] = (Number(inp.value) - d + n) % n; out.textContent = fmt(Number(inp.value)); live(); };
+      w.append(label + " ", inp, out);
+      box.appendChild(w);
+      ADVC.push(c);
+    }
+  }
+}
+function showAdv() {
+  for (const c of ADVC) {
+    const i = ((patch[c.op] ?? 0) + c.d) % c.n;
+    c.inp.value = i; c.out.textContent = c.fmt(i);
+  }
+}
+
+function showPatch() {
+  if (!patch) return;
+  for (const id of ["upper", "lower", "pedal"]) {
+    for (const w of $(id).children) {
+      const v = patch[Number(w._inp.dataset.index)];
+      w._inp.value = v; w._out.textContent = v;
+    }
+  }
+  $("temp").value = String(patch[OP_TEMP] ?? 0);
+  $("perc").checked = !!patch[OP_PERC];
+  $("psoft").checked = !!patch[OP_PERC_SOFT];
+  $("pfast").checked = !!patch[OP_PERC_FAST];
+  $("psel").checked = !!patch[OP_PERC_SEL];
+  $("vib").value = String(patch[OP_VIB] ?? 0);
+  $("vibUp").checked = patch[OP_VIB_ROUTE] ? !!patch[OP_VIB_UP] : true;   /* a patch of 0.10.1 (route 0): both manuals */
+  $("vibLo").checked = patch[OP_VIB_ROUTE] ? !!patch[OP_VIB_LO] : true;
+  $("rot").checked = !!patch[OP_ROT];
+  $("rmodel").value = "1";                   /* the only model, 122 (since 0.13; the stored value is not read) */
+  $("rspeed").value = String(patch[OP_ROT_SPEED] ?? 0);
+  $("rhorn").value = String(patch[OP_ROT_HORN] ?? 0);
+  $("rmic").value = String(patch[OP_ROT_MIC] ?? 0);
+  $("rmicd").value = String(patch[OP_ROT_MICD] ?? 0);
+  $("rbal").value = patch[OP_ROT_BAL] ?? 0; $("rbalo").textContent = balText(patch[OP_ROT_BAL] ?? 0);
+  $("dgain").value = patch[OP_DRV_GAIN] ?? 0; $("dgaino").textContent = gainText(patch[OP_DRV_GAIN] ?? 0);
+  { const t = patch[OP_DRV_TYPE] ?? 2; $("dtype").value = t >= 3 && t <= 8 ? String(t) : "2"; }   // 0.11.0: bytes 2 .. 8 (8 EXTREME); 0, 1 (removed types) and others play as Tube Drive
+  toneMigrate(patch);
+  $("dtreb").value = c11(patch[OP_DRV_TREB] ?? 0); $("dmid").value = c11(patch[OP_DRV_MID] ?? 0); $("dbass").value = c11(patch[OP_DRV_BASS] ?? 0);
+  $("dout").value = c9(patch[OP_DRV_OUT] ?? 0);
+  for (const [id, op, base] of SPEEDS) $(id).value = c9(patch[op] ?? 0);
+  for (const [id, op] of RAMPS) $(id).value = c9(patch[op] ?? 0);
+  words();
+  for (const [id, op] of [["eqlow", OP_EQ_LOW], ["eqmid", OP_EQ_MID], ["eqhigh", OP_EQ_HIGH]]) {
+    const db = eqDb(patch[op] ?? 0);
+    $(id).value = db; $(id + "o").textContent = dbText(db);
+  }
+  $("eqfreq").value = String(eqFidx(patch[OP_EQ_FREQ] ?? 0));
+  showAdv();
+}
+// the sliders' texts
+function words() {
+  $("rbalo").textContent = balText(Number($("rbal").value));
+  $("dgaino").textContent = gainText(Number($("dgain").value));
+  for (const id of ["dtreb", "dmid", "dbass"]) { const t = Number($(id).value); $(id + "o").textContent = t > 0 ? "+" + t : String(t); }
+  $("douto").textContent = dbText((Number($("dout").value) - 4) * 2);
+  for (const [id, , base] of SPEEDS) $(id + "o").textContent = speedText(Number($(id).value), base);
+  for (const [id, , base, dec] of RAMPS) $(id + "o").textContent = rampText(Number($(id).value), base, dec);
+}
+function dbText(d) { return (d > 0 ? "+" : "") + d + " dB"; }
+// the sliders' words: the horn level 1.5 dB a step around 4, the drive's gain 2 dB a step around 6 (setBfree's default)
+function balText(v) { const d = (v - 4) * 1.5; return (d > 0 ? "+" : "") + d.toFixed(1) + " dB"; }
+function gainText(v) { return v === 0 ? "OFF (bypass)" : "GAIN " + (v / 10).toFixed(1); }
+
+// the edits from the controls back into the patch (the device sanitizes what it stores)
+function fromControls() {
+  if (!patch) return;
+  patch[OP_TEMP] = Number($("temp").value);
+  patch[OP_PERC] = $("perc").checked ? 1 : 0;
+  patch[OP_PERC_SOFT] = $("psoft").checked ? 1 : 0;
+  patch[OP_PERC_FAST] = $("pfast").checked ? 1 : 0;
+  patch[OP_PERC_SEL] = $("psel").checked ? 1 : 0;
+  patch[OP_VIB] = Number($("vib").value);
+  patch[OP_VIB_UP] = $("vibUp").checked ? 1 : 0;
+  patch[OP_VIB_LO] = $("vibLo").checked ? 1 : 0;
+  patch[OP_VIB_ROUTE] = 1;
+  patch[OP_ROT] = $("rot").checked ? 1 : 0;
+  patch[OP_ROT_MODEL] = 1;                   /* 122 */
+  patch[OP_ROT_SPEED] = Number($("rspeed").value);
+  patch[OP_ROT_HORN] = Number($("rhorn").value);
+  patch[OP_ROT_MIC] = Number($("rmic").value);
+  patch[OP_ROT_MICD] = Number($("rmicd").value);
+  patch[OP_ROT_BAL] = Number($("rbal").value);
+  patch[OP_DRV_GAIN] = Number($("dgain").value);
+  patch[OP_DRV_TYPE] = Number($("dtype").value);
+  patch[OP_DRV_TONE] = 0;
+  patch[OP_DRV_TREB] = b11(Number($("dtreb").value)); patch[OP_DRV_MID] = b11(Number($("dmid").value)); patch[OP_DRV_BASS] = b11(Number($("dbass").value));
+  patch[OP_DRV_OUT] = b9(Number($("dout").value));
+  for (const [id, op] of SPEEDS.concat(RAMPS)) patch[op] = b9(Number($(id).value));
+  words();
+  patch[OP_EQ_LOW] = eqByte(Number($("eqlow").value));
+  patch[OP_EQ_MID] = eqByte(Number($("eqmid").value));
+  patch[OP_EQ_HIGH] = eqByte(Number($("eqhigh").value));
+  patch[OP_EQ_FREQ] = eqFbyte(Number($("eqfreq").value));
+  for (const id of ["eqlow", "eqmid", "eqhigh"]) $(id + "o").textContent = dbText(Number($(id).value));
+  for (const c of ADVC) { patch[c.op] = (Number(c.inp.value) - c.d + c.n) % c.n; c.out.textContent = c.fmt(Number(c.inp.value)); }
+}
+
+// ORG_PUT: target 0, offset, count, count bytes (count <= 48). Two writes for the used bytes; reply: target, offset, rc
+async function sendPatch(quiet = false) {
+  if (busy || !dev || !patch) return false;
+  busy = true; setEnabled(true);
+  try {
+    fromControls();
+    const used = psize >= ORG_PSIZE ? OP_VIB_UP : OP_ROT_DRAMP + 1;   // bytes 0..85 (57 for an older firmware): two frames (a frame carries at most 48)
+    for (let off = 0; off < used; off += PUT_MAX) {
+      const n = Math.min(PUT_MAX, used - off);
+      const r = await request(CMD.ORG_PUT, [0, off, n, ...patch.slice(off, off + n)]);
+      if (r[2] !== 0) throw new Error(RC[r[2]] || "rc " + r[2]);
+    }
+    if (psize >= ORG_PSIZE) {   // 0.9.44: the tone stack's bytes 90..92 in a frame of their own (86..89, the scanner's routes and EXPR, are left as they are)
+      const r = await request(CMD.ORG_PUT, [0, OP_DRV_TREB, 3, ...patch.slice(OP_DRV_TREB, OP_DRV_TREB + 3)]);
+      if (r[2] !== 0) throw new Error(RC[r[2]] || "rc " + r[2]);
+      const m = await request(CMD.ORG_PUT, [0, OP_ROT_MICD, 3, ...patch.slice(OP_ROT_MICD, OP_ROT_DDEC + 1)]);   // 0.13.0: the mic distance and the decelerations (93..95)
+      if (m[2] !== 0) throw new Error(RC[m[2]] || "rc " + m[2]);
+    }
+    if (!quiet) say("Sent. The instrument plays this patch now; it is not saved to flash.", "ok");
+    return true;
+  } catch (err) { say("Send failed: " + err.message, "bad"); return false; }
+  finally { busy = false; setEnabled(!!dev); }
+}
+
+// 0.18.8: a change goes to the instrument at once, so the sound follows the control (the Send button stays for the whole patch).
+// One send at a time: a change made while one runs is sent when it ends, with the latest values.
+let liveQueued = false;
+async function live() {
+  if (!dev || !patch) return;
+  if (busy) { liveQueued = true; return; }
+  await sendPatch(true);
+  if (liveQueued) { liveQueued = false; live(); }
+}
+
+buildBars();
+buildAdv();
+EQ_HZ.forEach((hz, i) => { const o = document.createElement("option"); o.value = String(i); o.textContent = hz >= 1000 ? (hz / 1000) + " kHz" : hz + " Hz"; $("eqfreq").appendChild(o); });
+$("connect").onclick = connect;
+$("read").onclick = readPatch;
+$("send").onclick = sendPatch;
+$("source").onchange = readPatch;
+$("temp").onchange = () => { fromControls(); live(); };
+for (const id of ["perc", "psoft", "pfast", "psel", "vib", "vibUp", "vibLo", "rot", "rmodel", "rspeed", "rhorn", "rmic", "rmicd", "dtype", "eqfreq"]) $(id).onchange = () => { fromControls(); live(); };
+for (const id of ["rbal", "dgain", "dtreb", "dmid", "dbass", "dout", "rhs", "rhf", "rds", "rdf", "rhr", "rhd", "rdr", "rdd", "eqlow", "eqmid", "eqhigh"]) $(id).oninput = () => { fromControls(); live(); };
+if (!navigator.requestMIDIAccess) say("This browser has no Web MIDI. Use Chrome or Edge.", "bad");
+</script>
+</body>
+</html>
