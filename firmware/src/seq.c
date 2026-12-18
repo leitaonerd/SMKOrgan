@@ -21,10 +21,10 @@ static volatile uint8_t panic_req;       /* bit 0: release every sounding note (
 
 static uint32_t trk_index(const track_t *t) { return (uint32_t)(t - trk); }
 
-/* key k's note with the octave buttons at oct (the 27 keys from F; key 7 is C4 at octave 0), TRN on top */
+/* key k's note with the octave buttons at oct (SMKOrgan priority range: OCT 0 = C2..C5, key 0 = F2 = MIDI 41), TRN on top */
 static uint32_t kb_pitch(const track_t *t, uint32_t k, int32_t oct)
 {
-    return (uint32_t)clamp(53 + (int32_t)k + 12 * oct + t->p[P_TRANS], 0, 127);
+    return (uint32_t)clamp(41 + (int32_t)k + 12 * oct + t->p[P_TRANS], 0, 127);
 }
 static int32_t glo_transpose;             /* GLOBAL's TRANSPOSE (organ_app.c): -12 .. +12 on the keys played */
 static uint32_t kb_map(const track_t *t, uint32_t k) { return (uint32_t)clamp((int32_t)kb_pitch(t, k, song.octave) + glo_transpose, 0, 127); }
@@ -329,7 +329,7 @@ static void ext_keys_block(void)
         }
         if (ext_note[kk] || kb_boot_hold || org_dbp_mode)
             continue;
-        x = (uint32_t)clamp(53 + (int32_t)kk - (int32_t)SMK_KEY_F3 + 12 * song.octave + TSEL->p[P_TRANS], 0, 127);
+        x = (uint32_t)clamp(41 + (int32_t)kk - (int32_t)SMK_KEY_F3 + 12 * song.octave + TSEL->p[P_TRANS], 0, 127);
         ext_note[kk] = (uint8_t)(x + 1u);
         if (midi_note_held(TSEL, x))
             continue;

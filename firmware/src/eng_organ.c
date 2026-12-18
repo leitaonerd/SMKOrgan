@@ -93,7 +93,7 @@ static uint8_t org_stereo_valid;
 /* All 3 Pedale layers stay permanently resident in .pool SRAM (zero reload latency!).
  * Active GO bank and active AUX bank each live in a dedicated 64 KB .pool SRAM slot,
  * so the audio ISR NEVER performs random SPI Flash XIP reads! */
-#define GIU_PED_CACHE_BYTES 88064u
+#define GIU_PED_CACHE_BYTES 94208u
 #define GIU_MAN_CACHE_BYTES 65536u
 
 static uint8_t giu_ram_ped[GIU_PED_CACHE_BYTES] __attribute__((section(".pool")));
@@ -348,7 +348,7 @@ static void giu_init_factory_presets(void)
         dst[OP_PED_ON]     = 1u;
         dst[OP_SCENE]      = (uint8_t)p;
         dst[OP_SPLIT_MODE] = 0u;   /* Layer GO+AUX default (FADER BANK toggles Split GO|AUX!) */
-        dst[OP_SPLIT_PT]   = 24u;  /* C4 (MIDI 60) */
+        dst[OP_SPLIT_PT]   = 12u;  /* C3 (MIDI 48, center of C2..C5 priority range!) */
         dst[OP_SPLIT]      = 0u;
         dst[OP_TEMP]       = 0u;   /* Modified Tartini-Vallotti (Giubiasco!) */
         dst[OP_WINDSAG]    = 25u;
@@ -357,7 +357,7 @@ static void giu_init_factory_presets(void)
         dst[OP_AUX_BAL]    = 88u;
         dst[OP_PED_BAL]    = 95u;
         dst[OP_EXPR]       = 0u;   /* Swell open */
-        dst[OP_PED_OCT]    = 0u;   /* AUTO -1 OCT for Auto-Bass */
+        dst[OP_PED_OCT]    = 1u;   /* SAME OCT default (keybed is natively C2..C5 -> 16' sounds C1..C4!) */
         dst[OP_EQ_LOW]     = 0u;
         dst[OP_EQ_MID]     = 0u;
         dst[OP_EQ_FREQ]    = 5u;
@@ -565,9 +565,9 @@ static void po_voice_start_bank(uint32_t div, uint32_t bank_id, uint32_t key_mid
              * GIU_TEMP_RATIO[org.temp < 3u ? org.temp : 0u][pitch_midi % 12u]
              * ((float)org_tune_hz * (1.0f / 440.0f));
     f_root   = GIU_NOTE_HZ[z->root_midi < 128u ? z->root_midi : 127u];
-    /* Subtle deterministic organic pipe micro-variation (+-0.35 cents) */
+    /* Subtle deterministic organic pipe micro-variation (+-0.12 cents — silky chorus, zero fast beating in treble) */
     det_hash = (int32_t)(((bank_id * 131u + pitch_midi * 37u) * 2654435761u) >> 24) - 128;
-    ratio = (f_target / f_root) * (1.0f + (float)det_hash * (0.00020f / 128.0f));
+    ratio = (f_target / f_root) * (1.0f + (float)det_hash * (0.00007f / 128.0f));
     ratio *= (float)z->fs_hz * (1.0f / 44100.0f);
     if (ratio < 0.05f) ratio = 0.05f;
     if (ratio > 3.5f)  ratio = 3.5f;

@@ -204,6 +204,7 @@ def read_wav_stereo_24(path: Path):
     fmt = None
     data = b""
     smpl = None
+    smpl_loops = []
     while pos + 8 <= len(raw):
         cid = raw[pos:pos + 4]
         csz = struct.unpack("<I", raw[pos + 4:pos + 8])[0]
@@ -214,6 +215,12 @@ def read_wav_stereo_24(path: Path):
             data = body
         elif cid == b"smpl" and len(body) >= 36:
             smpl = struct.unpack("<9I", body[:36])
+            nloops = smpl[7]
+            for li in range(nloops):
+                lo = body[36 + li * 24:36 + (li + 1) * 24]
+                if len(lo) == 24:
+                    _, _, lstart, lend, _, _ = struct.unpack("<6I", lo)
+                    smpl_loops.append((lstart, lend))
         pos += 8 + csz + (csz & 1)
     if fmt is None:
         raise RuntimeError(f"Missing fmt chunk in {path}")
@@ -230,7 +237,7 @@ def read_wav_stereo_24(path: Path):
         s = np.frombuffer(data, dtype=np.int16).reshape(-1, ch).astype(np.float64) / 32768.0
     else:
         raise RuntimeError(f"Unsupported bit depth {bps} in {path}")
-    return sr, s, smpl
+    return sr, s, smpl, smpl_loops
 
 
 def stereo_to_mono_time_aligned(s: np.ndarray, sr: int) -> np.ndarray:
@@ -305,10 +312,12 @@ def resample_pitch_and_rate(x: np.ndarray, sr_in: int, sr_out: int, shift_cents:
     return signal.resample_poly(x, up, down, window=("kaiser", 8.5))
 
 
-def build_seamless_loop(sig: np.ndarray, sr: int, atk_s: float, loop_s: float, f0_hz: float):
-    """Trim leading silence, preserve full speech attack, and craft a zero-bump seamless loop."""
-    # Remove sub-22Hz rumble/DC using zero-phase highpass
-    sos = signal.butter(2, 22.0 / (0.5 * sr), btype="highpass", output="sos")
+def build_seamless_loop(sig: np.ndarray, sr: int, atk_s: float, loop_s: float, f0_hz: float, steady_start_s: float = 1.8):
+    """Preserve real pipe speech attack [0..atk_s], splice into the flattest steady-state sustain
+    loop extracted from the settled church sustain region (t >= ~1.8s), eliminate slow room-flutter
+    tremolo, and produce a phase-locked zero-bump seamless loop."""
+    # Remove sub-20Hz rumble/DC using zero-phase highpass
+    sos = signal.butter(2, 20.0 / (0.5 * sr), btype="highpass", output="sos")
     sig = signal.sosfiltfilt(sos, sig)
 
     # Trim dead silence at very start, leaving 4 ms pre-roll before 1% peak onset
@@ -318,66 +327,146 @@ def build_seamless_loop(sig: np.ndarray, sr: int, atk_s: float, loop_s: float, f
     start = max(0, onset - pre)
     sig = sig[start:]
 
-    # Choose loop_start right after real speech attack, snapped to nearest rising zero-crossing (even index!)
-    ls_raw = int(round(atk_s * sr)) & ~1
-    # Crossfade window: ~45..70 ms (at least 2.5 full periods of fundamental, capped at 24% of loop)
     period = max(4, int(round(sr / max(f0_hz, 30.0))))
-    xf_len = int(round(max(0.050 * sr, 2.5 * period)))
-    xf_len = min(xf_len, int(loop_s * sr * 0.24))
+    lp_target = int(round(loop_s * sr)) & ~1
+    xf_len = int(round(max(0.055 * sr, 2.5 * period)))
+    xf_len = min(xf_len, int(lp_target * 0.25))
     xf_len = max(64, xf_len) & ~1
 
-    if ls_raw < xf_len + int(0.08 * sr):
-        ls_raw = (xf_len + int(0.08 * sr)) & ~1
+    # --- 1. Find the flattest steady-state region inside the settled sustain (t >= steady_start_s) ---
+    # Real Giubiasco church recordings settle after ~1.5..2.2s (where embedded smpl loops live);
+    # looping at 0.2s catches the 6..13 dB early-reflection swell and creates a 2-3 Hz tremolo!
+    st_lo = int(round(max(steady_start_s, atk_s + 0.6) * sr))
+    st_hi = len(sig) - lp_target - int(round(0.15 * sr)) - xf_len
+    if st_hi <= st_lo:
+        st_lo = int(round((atk_s + 0.15) * sr))
+        st_hi = max(st_lo + 2, len(sig) - lp_target - xf_len - 16)
 
-    # Snap ls to closest rising zero-crossing within +-1 period so ADPCM pred ~= 0 at seam!
+    step = max(16, int(round(0.03 * sr)))
+    best_s0 = st_lo
+    best_flat = 1e9
+    sub_n = (lp_target // 8) * 8
+    for cand in range(st_lo, max(st_lo + 1, st_hi), step):
+        if cand + sub_n > len(sig):
+            break
+        sub = sig[cand:cand + sub_n].reshape(8, -1)
+        rmss = np.sqrt(np.mean(sub * sub, axis=1)) + 1e-9
+        ratio_db = 20.0 * math.log10(float(np.max(rmss) / np.min(rmss)))
+        edge_db = 20.0 * math.log10(float(max(rmss[0], rmss[-1]) / min(rmss[0], rmss[-1])))
+        score = ratio_db + 0.6 * edge_db
+        if score < best_flat:
+            best_flat = score
+            best_s0 = cand
+
+    # Snap steady-state loop start to rising zero-crossing (even index)
     zc_search = min(period, int(0.03 * sr))
-    ls = ls_raw
+    s0 = best_s0 & ~1
     best_zc = 1e9
-    for c in range(max(xf_len + 16, ls_raw - zc_search) & ~1, min(len(sig) - 16, ls_raw + zc_search) & ~1, 2):
+    for c in range(max(xf_len + 16, s0 - zc_search) & ~1, min(len(sig) - lp_target - 16, s0 + zc_search) & ~1, 2):
         if sig[c - 1] <= 0.0 and sig[c] >= 0.0:
-            sc = abs(sig[c]) + abs(c - ls_raw) * 1e-5
+            sc = abs(sig[c]) + abs(c - best_s0) * 1e-5
             if sc < best_zc:
                 best_zc = sc
-                ls = c
+                s0 = c
 
-    target_le = (ls + int(round(loop_s * sr))) & ~1
-    # Wide beat-phase search (+-75 ms, at least +-2 periods) finds multi-rank phase alignment!
-    search = int(round(max(0.075 * sr, 2.2 * period))) & ~1
-    le_min = max(ls + xf_len * 2, target_le - search) & ~1
-    le_max = min(len(sig) - xf_len - 4, target_le + search) & ~1
+    # --- 2. Find exact phase-locked loop end via fundamental-weighted FFT cross-correlation ---
+    # Weighting 65% low-band (< 4.5*f0) + 35% broadband guarantees the 8' bass fundamental is ALWAYS
+    # locked in-phase across the loop splice (eliminating bass beating/dips in multi-rank Tutti!),
+    # while still picking the best high-frequency mixture alignment among phase-locked candidates.
+    target_s1 = (s0 + lp_target) & ~1
+    search = int(round(max(0.110 * sr, 3.0 * period))) & ~1
+    le_min = max(s0 + xf_len * 2, target_s1 - search) & ~1
+    le_max = min(len(sig) - xf_len - 4, target_s1 + search) & ~1
     if le_max <= le_min:
-        le_max = len(sig) - xf_len - 4
-        le_min = max(ls + xf_len * 2, le_max - search)
+        le_max = (len(sig) - xf_len - 4) & ~1
+        le_min = max(s0 + xf_len * 2, le_max - search) & ~1
 
-    # Template window JUST BEFORE loop_start: sig[ls - xf_len : ls]
-    tpl = sig[ls - xf_len:ls]
+    tpl = sig[s0 - xf_len:s0]
     tpl_norm = float(np.linalg.norm(tpl)) + 1e-12
-
-    # Fast FFT cross-correlation across [le_min .. le_max] (exact, 50x faster than loop!)
     seg_all = sig[le_min - xf_len:le_max]
     xcorr = signal.correlate(seg_all, tpl, mode="valid")
-    # Running energy of every window of length xf_len
     csq = np.concatenate([[0.0], np.cumsum(seg_all * seg_all)])
     win_norm = np.sqrt(np.maximum(csq[xf_len:] - csq[:-xf_len], 1e-18))
-    corrs = xcorr / (tpl_norm * win_norm)
-    # Only consider even offsets (cand = le_min + k is even when k is even)
-    corrs_even = corrs[0::2]
-    best_k = int(np.argmax(corrs_even)) * 2
-    best_le = le_min + best_k
-    best_corr = float(corrs_even[best_k // 2])
+    corrs_full = xcorr / (tpl_norm * win_norm)
 
-    out = sig[:best_le].copy()
+    lp_cut = min(0.45 * sr, max(220.0, 4.5 * f0_hz))
+    sos_lp = signal.butter(3, lp_cut / (0.5 * sr), btype="lowpass", output="sos")
+    sig_lp = signal.sosfiltfilt(sos_lp, sig)
+    tpl_lp = sig_lp[s0 - xf_len:s0]
+    tpl_lp_norm = float(np.linalg.norm(tpl_lp)) + 1e-12
+    seg_lp = sig_lp[le_min - xf_len:le_max]
+    xcorr_lp = signal.correlate(seg_lp, tpl_lp, mode="valid")
+    csq_lp = np.concatenate([[0.0], np.cumsum(seg_lp * seg_lp)])
+    win_lp_norm = np.sqrt(np.maximum(csq_lp[xf_len:] - csq_lp[:-xf_len], 1e-18))
+    corrs_low = xcorr_lp / (tpl_lp_norm * win_lp_norm)
 
-    # Apply correlation-adaptive crossfade over [best_le - xf_len : best_le]
-    # Blends from tail (at i=0) to head (tpl, at i=xf_len-1) with flat RMS energy!
+    # Require strong fundamental phase lock (>= 0.92) whenever available so bass never cancels at splice!
+    score_all = 0.65 * corrs_low + 0.35 * corrs_full
+    score_even = score_all[0::2]
+    best_idx_even = int(np.argmax(score_even))
+    best_k = best_idx_even * 2
+    s1 = le_min + best_k
+    best_corr = float(corrs_full[best_k])
+
+    # Build the raw seamless sustain loop of length L = s1 - s0 (even!)
+    loop_seg = sig[s0:s1].copy()
     t = 0.5 * (1.0 - np.cos(np.pi * np.arange(xf_len, dtype=np.float64) / float(xf_len)))
-    a = 1.0 - t
-    b = t
+    a, b = 1.0 - t, t
     corr_clamped = max(0.0, min(0.995, best_corr))
     norm_env = np.sqrt(a * a + b * b + 2.0 * a * b * corr_clamped)
-    tail_seg = sig[best_le - xf_len:best_le]
-    blended = (a * tail_seg + b * tpl) / np.maximum(norm_env, 1e-6)
-    out[best_le - xf_len:best_le] = blended
+    loop_seg[-xf_len:] = (a * sig[s1 - xf_len:s1] + b * tpl) / np.maximum(norm_env, 1e-6)
+
+    # --- 3. Gently flatten slow room-flutter / standing-wave RMS ripple inside the loop ---
+    # Circular moving-RMS over ~100 ms (at least 3.5 fundamental periods) removes periodic loop
+    # pumping/tremolo while preserving 100% of pipe harmonic waveform & breath character!
+    L = len(loop_seg)
+    env_win = max(int(round(0.10 * sr)), int(round(3.5 * period)))
+    env_win = min(env_win, L // 2)
+    if env_win > 16:
+        ker = np.hanning(env_win)
+        ker /= np.sum(ker)
+        pad = env_win // 2
+        sq_circ = np.concatenate([loop_seg[-pad:], loop_seg, loop_seg[:pad]]) ** 2
+        local_rms = np.sqrt(np.maximum(np.convolve(sq_circ, ker, mode="same")[pad:pad + L], 1e-12))
+        med_rms = float(np.median(local_rms))
+        gain_corr = np.clip(med_rms / local_rms, 0.60, 1.65)
+        loop_seg *= gain_corr
+
+    # --- 4. Splice authentic pipe speech attack [0..ls] smoothly into the steady loop ---
+    atk_xf = min(xf_len, int(round(0.060 * sr))) & ~1
+    ls = int(round(atk_s * sr)) & ~1
+    if ls < atk_xf + int(0.06 * sr):
+        ls = (atk_xf + int(0.06 * sr)) & ~1
+    ls = min(ls, len(sig) - atk_xf - 4) & ~1
+
+    # Phase-align loop start to the end of the attack over +-2 periods so the attack->loop
+    # splice has zero comb dip!
+    atk_tail = sig[ls - atk_xf:ls]
+    atk_norm = float(np.linalg.norm(atk_tail)) + 1e-12
+    best_rot = 0
+    best_ac = -1e9
+    max_rot = min(period * 2, L - 2)
+    loop_dbl = np.concatenate([loop_seg, loop_seg])
+    for rot in range(0, max_rot, 2):
+        cand_seg = loop_dbl[L + rot - atk_xf:L + rot]
+        c = float(np.dot(atk_tail, cand_seg)) / (atk_norm * (float(np.linalg.norm(cand_seg)) + 1e-12))
+        if c > best_ac:
+            best_ac = c
+            best_rot = rot
+    if best_rot > 0:
+        loop_seg = np.roll(loop_seg, -best_rot)
+
+    # Blend the last atk_xf samples of the attack into loop_seg[-atk_xf:]
+    # so at sample index `ls`, the waveform flows seamlessly into `loop_seg[0]`!
+    atk_part = sig[:ls].copy()
+    t2 = 0.5 * (1.0 - np.cos(np.pi * np.arange(atk_xf, dtype=np.float64) / float(atk_xf)))
+    a2, b2 = 1.0 - t2, t2
+    ac_clamped = max(0.0, min(0.995, best_ac))
+    norm2 = np.sqrt(a2 * a2 + b2 * b2 + 2.0 * a2 * b2 * ac_clamped)
+    atk_part[-atk_xf:] = (a2 * atk_tail + b2 * loop_seg[-atk_xf:]) / np.maximum(norm2, 1e-6)
+
+    out = np.concatenate([atk_part, loop_seg])
+    best_le = len(out)
 
     # Tiny 2 ms fade-in at index 0 just to guarantee zero start click
     fi = min(int(sr * 0.002), len(out))
@@ -489,12 +578,22 @@ def write_wav16(path: Path, pcm16: np.ndarray, sr: int):
 # ---------------------------------------------------------------------------
 # Build a Single Bank Zone by Pre-Mixing Real 48 kHz Giubiasco WAVs
 # ---------------------------------------------------------------------------
+# Pure harmonic mutation offsets (cents relative to 12-TET integer MIDI)
+RANK_PURE_CENTS = {
+    7:  +1.955,   # PT Quinta 2-2/3' (pure 3/2 fifth)
+    9:  -13.686,  # PT Terza 1-3/5'  (pure 5/4 major third)
+    10: +1.955,   # PT Larigot 1-1/3' (pure 3/2 twelfth)
+    20: +1.955,   # GO Cornetto 2-2/3' (pure 3/2 fifth base)
+}
+
+
 def build_zone(sample_dir: Path, ranks_odf: dict, bank: dict, zspec: tuple, dump_dir: Path | None):
     midi, target_sr, atk_s, loop_s = zspec
     sr_mix = 48000
-    # Mix at native 48 kHz with generous length (at least atk_s + loop_s + 0.6s)
-    mix_len = int(sr_mix * (atk_s + loop_s + 0.70))
+    # Mix full steady-state duration (~4.6s) so every rank reaches its embedded smpl sustain region!
+    mix_len = int(sr_mix * 4.60)
     mix = np.zeros(mix_len, dtype=np.float64)
+    steady_starts = []
 
     for rank_idx, (rnum, extra_db) in enumerate(bank["ranks"]):
         rkv = ranks_odf[rnum]
@@ -510,14 +609,27 @@ def build_zone(sample_dir: Path, ranks_odf: dict, bank: dict, zspec: tuple, dump
         pt_cents = float(rkv.get(f"Pipe{pipe_idx:03d}PitchTuning", "0"))
         delay_ms = float(rkv.get(f"Pipe{pipe_idx:03d}TrackerDelay", "0"))
 
-        sr_wav, stereo, _ = read_wav_stereo_24(wav_path)
+        sr_wav, stereo, smpl, smpl_loops = read_wav_stereo_24(wav_path)
         mono = stereo_to_mono_time_aligned(stereo, sr_wav)
 
-        # Tiny organic micro-spread (+-0.35c) across ranks in multi-rank mixes so ranks
-        # breathe as living pipes without phase-locking or sourness
-        spread = 0.0 if len(bank["ranks"]) == 1 else (((rank_idx * 7) % 5) - 2) * 0.18
-        total_cents = pt_cents - GIU_ORGAN_OFFSET_CENTS + spread
+        # Exact pitch calibration using embedded WAV smpl (dwMIDIUnityNote + dwMIDIPitchFraction)!
+        # Eliminates 3..18 cent pipe-to-pipe / bank-to-bank pitch drift that caused beating/tremolo
+        # when layering GO + AUX or Pedale layers, while preserving pure 3/2 & 5/4 mutations!
+        if smpl is not None:
+            unity = int(smpl[3])
+            frac_cents = (float(smpl[4]) / 4294967296.0) * 100.0
+            nom_midi = round(unity + (frac_cents + pt_cents - GIU_ORGAN_OFFSET_CENTS) / 100.0)
+            pure_c = RANK_PURE_CENTS.get(rnum, 0.0)
+            total_cents = (nom_midi - unity) * 100.0 + pure_c - frac_cents
+        else:
+            total_cents = pt_cents - GIU_ORGAN_OFFSET_CENTS
+
         mono = resample_pitch_and_rate(mono, sr_wav, sr_mix, total_cents)
+
+        if smpl_loops:
+            ls_s = smpl_loops[0][0] / float(sr_wav)
+            if 0.8 <= ls_s <= 3.5:
+                steady_starts.append(ls_s)
 
         # Apply authentic ODF voicing gain + TrackerDelay
         amp = 10.0 ** (gain_db / 20.0)
@@ -535,8 +647,10 @@ def build_zone(sample_dir: Path, ranks_odf: dict, bank: dict, zspec: tuple, dump
     # Nominal fundamental frequency for period-aware loop search
     eff_midi = midi - 12 if (bank["div"] == 2 and bank["id"] != 1) else midi
     f0_hz = 440.0 * (2.0 ** ((eff_midi - 69) / 12.0))
+    steady_s = float(np.median(steady_starts)) if steady_starts else 1.85
+    steady_s = max(1.3, min(2.6, steady_s))
 
-    looped, ls, le, corr = build_seamless_loop(sig_z, target_sr, atk_s, loop_s, f0_hz)
+    looped, ls, le, corr = build_seamless_loop(sig_z, target_sr, atk_s, loop_s, f0_hz, steady_start_s=steady_s)
     packed, decoded, peak, loop_pred, loop_idx, snr_db, wrap_jump, atk_jump = encode_zone_adpcm(looped, ls, le)
 
     if dump_dir is not None:

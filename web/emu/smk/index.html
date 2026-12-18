@@ -223,8 +223,9 @@ const midiMode = document.createElement("select");
 midiMode.className = "sim-select";
 midiMode.title = "Roteamento dos canais MIDI de entrada";
 for (const [val, txt] of [
-  ["omni", "MIDI: Todos canais → Grande Organo"],
-  ["multi", "MIDI: Ch1 GO · Ch2 Positivo · Ch3 Pedale"],
+  ["smk",   "MIDI: SMK-37 (−1 Oct → C2–C5)"],
+  ["omni",  "MIDI: Omni (0 Oct · 61+ teclas)"],
+  ["multi", "MIDI: Multi (Ch1 GO · Ch2 Aux · Ch3 Ped)"],
 ]) {
   const o = document.createElement("option"); o.value = val; o.textContent = txt; midiMode.append(o);
 }
@@ -240,8 +241,36 @@ const setAutoBass = (on) => {
 };
 pedBtn.addEventListener("pointerdown", (e) => { e.preventDefault(); setAutoBass(true); });
 for (const ev of ["pointerup", "pointercancel", "pointerleave"]) pedBtn.addEventListener(ev, () => setAutoBass(false));
+const FADER_CC_KEY = "smkorgan-fader-ccs-v1";
+let faderCCs = [110, 111, 112, 113];
+try {
+  const savedCC = JSON.parse(localStorage.getItem(FADER_CC_KEY) || "null");
+  if (Array.isArray(savedCC) && savedCC.length === 4 && savedCC.every((x) => Number.isInteger(x) && x >= 0 && x <= 127))
+    faderCCs = savedCC;
+} catch {}
+let faderLearnStep = -1, faderLearnLastCC = -1;
+const learnBtn = el("button", "sim-pill", "🎚 Mapear Faders");
+learnBtn.type = "button";
+learnBtn.style.cursor = "pointer";
+const updateLearnBtn = () => {
+  if (faderLearnStep >= 0) {
+    const names = ["F1 GERAL", "F2 GO", "F3 AUX", "F4 PED"];
+    learnBtn.className = "sim-pill warn";
+    learnBtn.textContent = `🎚 Mova ${names[faderLearnStep]}… (cancelar)`;
+  } else {
+    learnBtn.className = "sim-pill";
+    learnBtn.textContent = "🎚 Mapear Faders";
+    learnBtn.title = `CCs dos Faders físicos: F1=CC${faderCCs[0]}, F2=CC${faderCCs[1]}, F3=CC${faderCCs[2]}, F4=CC${faderCCs[3]}`;
+  }
+};
+updateLearnBtn();
+learnBtn.addEventListener("click", () => {
+  faderLearnStep = faderLearnStep >= 0 ? -1 : 0;
+  faderLearnLastCC = -1;
+  updateLearnBtn();
+});
 const midiMon = el("span", "sim-mon", "MIDI IN: —");
-bar.append(audioBtn, pedBtn, midiBadge, midiMode, midiRefresh, midiMon);
+bar.append(audioBtn, pedBtn, learnBtn, midiBadge, midiMode, midiRefresh, midiMon);
 
 const shell = el("div", "smk-simulator-shell");
 let finishName = "";
@@ -379,12 +408,12 @@ for (const [id, name, min, max] of [[0, "Pitch", -100, 100], [1, "Mod", 0, 127]]
   paint(); housing.append(tread, input); label.append(housing); wheels.append(label);
 }
 wheels.append(bankRow);
-// the 37 keys, C3..C6
+// the 37 keys, C2..C5 (priority organ range at OCT 0)
 const piano = el("div", "sim-piano"), keys = [];
 const NOTES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
 let white = 0;
 for (let i = 0; i < 37; i++) {
-  const n = i + 48, black = [1, 3, 6, 8, 10].includes(n % 12), b = el("button", "sim-key " + (black ? "black" : "white"), black ? "" : NOTES[n % 12] + (Math.floor(n / 12) - 1));
+  const n = i + 36, black = [1, 3, 6, 8, 10].includes(n % 12), b = el("button", "sim-key " + (black ? "black" : "white"), black ? "" : NOTES[n % 12] + (Math.floor(n / 12) - 1));
   b.setAttribute("aria-label", NOTES[n % 12] + (Math.floor(n / 12) - 1)); b.dataset.key = String(i); wire(b, "key", i);
   b.style.setProperty("--key-x", String(black ? white - .31 : white++)); keys.push(b); piano.append(b);
 }
@@ -461,7 +490,10 @@ function saveFlash(sectors) {
 
 // ------------------------------------------------------------------ Web MIDI in (channel messages) to the firmware
 const NOTE_NN = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const STOCK_PAD_MAP = [8, 9, 10, 11, 0, 1, 2, 3, 12, 13, 14, 15, 4, 5, 6, 7];
 let midiAccess = null, monTimer = 0, wakeAudioFn = null;
+let lastMidiSig = -1, lastMidiMs = 0;
+const lastPadPressMs = new Float64Array(16);
 function flashMidiMon(text) {
   midiMon.textContent = text;
   midiMon.classList.add("flash");
@@ -473,33 +505,77 @@ function handleMidiMsg(e) {
   if (!d || d.length < 2) return;
   let st = d[0], d1 = d[1] & 127, d2 = (d.length > 2 ? d[2] : 0) & 127;
   if (st < 0x80 || st >= 0xF0) return;
+  const now = performance.now();
+  // Deduplicate identical messages mirrored across multiple Windows MIDI ports (e.g. SMK-37 Pro + MIDIIN2)
+  const sig = (st << 16) | (d1 << 8) | d2;
+  if (sig === lastMidiSig && (now - lastMidiMs) < 15) return;
+  lastMidiSig = sig;
+  lastMidiMs = now;
+
   const kind = st & 0xF0, ch = st & 0x0F;
   if (wakeAudioFn) wakeAudioFn();
 
-  // Stock SMK-37 pads send Ch 10 (ch===9) notes 36..51 -> map directly to virtual RGB pads!
+  // Interactive 4-fader MIDI CC Learn & mapped physical fader routing (F1 Geral, F2 GO, F3 AUX, F4 PED)
+  if (kind === 0xB0) {
+    if (faderLearnStep >= 0) {
+      if (d1 !== faderLearnLastCC) {
+        faderCCs[faderLearnStep] = d1;
+        faderLearnLastCC = d1;
+        flashMidiMon(`F${faderLearnStep + 1} (${FADER_LABELS[faderLearnStep]}) = CC${d1}`);
+        faderLearnStep++;
+        if (faderLearnStep >= 4) {
+          faderLearnStep = -1;
+          try { localStorage.setItem(FADER_CC_KEY, JSON.stringify(faderCCs)); } catch {}
+        }
+        updateLearnBtn();
+      }
+      return;
+    }
+    const fi = faderCCs.indexOf(d1);
+    if (fi >= 0) {
+      faderVals[fi] = d2;
+      faders[fi].value = String(d2);
+      send({ type: "fader", i: fi, v: d2 });
+      flashMidiMon(`F${fi + 1} ${FADER_LABELS[fi]}=${Math.round(d2 * 100 / 127)}% (CC${d1})`);
+      return;
+    }
+  }
+
+  // Stock SMK-37 Pro pads send Ch 10 (ch===9) notes 36..51 in MPC 2x(4x2) bottom-to-top layout:
+  //   Bottom-left 36..39 -> hw pads 8..11 (PD1..PD3, GO)
+  //   Top-left    40..43 -> hw pads 0..3  (GO1..GO3, AX1)
+  //   Bottom-right 44..47 -> hw pads 12..15 (AX, PD, S3, S4)
+  //   Top-right   48..51 -> hw pads 4..7  (AX2, AX3, S1, S2)
   if (ch === 9 && (kind === 0x90 || kind === 0x80) && d1 >= 36 && d1 <= 51) {
-    const p = d1 - 36, vel = kind === 0x90 ? d2 : 0;
+    const p = STOCK_PAD_MAP[d1 - 36], vel = kind === 0x90 ? d2 : 0;
+    // Debounce physical pad press (180 ms) so multi-port mirror or piezo bounce never double-toggles GO/AX/PD!
+    if (vel > 0) {
+      if ((now - lastPadPressMs[p]) < 180) return;
+      lastPadPressMs[p] = now;
+      flashMidiMon(`PAD ${PAD_LBL[p]} (Ch10 n${d1})`);
+    }
     send({ type: "pad", p, vel });
-    if (vel > 0) flashMidiMon(`PAD ${p + 1} (Ch10 n${d1})`);
     return;
   }
 
-  // Highlight matching virtual piano key (C3..C6 = MIDI 48..84)
+  // Highlight matching virtual piano key (C2..C5 = MIDI 36..72; in SMK-37 mode shift stock C3..C6 down 1 oct!)
+  let outD1 = d1;
   if (kind === 0x90 || kind === 0x80) {
+    if (midiMode.value === "smk") outD1 = Math.max(24, d1 - 12);
     const on = kind === 0x90 && d2 > 0;
-    const kIdx = d1 - 48;
+    const kIdx = outD1 - 36;
     if (kIdx >= 0 && kIdx < keys.length) keys[kIdx].setAttribute("aria-pressed", on ? "true" : "false");
-    const nn = NOTE_NN[d1 % 12] + (Math.floor(d1 / 12) - 1);
-    if (on) flashMidiMon(`Ch${ch + 1} ${nn} (${d1}) v${d2}`);
+    const nn = NOTE_NN[outD1 % 12] + (Math.floor(outD1 / 12) - 1);
+    if (on) flashMidiMon(`Ch${ch + 1} ${nn} (${outD1}) v${d2}`);
   } else if (kind === 0xB0) {
     flashMidiMon(`Ch${ch + 1} CC${d1}=${d2}`);
   } else if (kind === 0xC0) {
     flashMidiMon(`Ch${ch + 1} PC ${d1 + 1}`);
   }
 
-  // In Omni mode, remap any note/CC channel to Ch 1 (Grande Organo + split) so single keyboards always sound!
-  const outSt = midiMode.value === "omni" ? kind : st;
-  send({ type: "midi", data: [outSt, d1, d2] });
+  // In SMK-37 or Omni mode, route all note/CC channels to Ch 1 (Layer/Split + Auto-Bass)
+  const outSt = midiMode.value !== "multi" ? kind : st;
+  send({ type: "midi", data: [outSt, outD1, d2] });
 }
 async function bindMidiInputs() {
   if (!midiAccess) return;

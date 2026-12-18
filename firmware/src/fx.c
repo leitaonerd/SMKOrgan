@@ -9,12 +9,12 @@
  *     C/C# windchest stereo dry mix (org_stereo_side), 3-band stereo EQ (eng_eq.c),
  *     DC blocker, and speaker lowcut / BASS+. */
 
-static const uint16_t HL_LEN[8] = {467, 509, 547, 593, 631, 673, 709, 743}; /* (+1 each: mirror) */
+static const uint16_t HL_LEN[8] = {701, 769, 829, 887, 953, 1021, 1091, 1163}; /* (+1 each: mirror) */
 #define HL_NL 8u
 #define HL_NAP 2u
 #define HL_NAPX 4u
 #define HL_NC (CTL / 2u)
-#define HL_MOD 8
+#define HL_MOD 1
 #define HL_LPM 0x69u
 #define HL_KD(d) (32767 - (d) * 180)
 #define HL_LOUD 32
@@ -22,7 +22,7 @@ static const uint16_t HL_LEN[8] = {467, 509, 547, 593, 631, 673, 709, 743}; /* (
 static const uint16_t HL_AP[HL_NAPX] = {131, 307, 89, 223};
 static const int16_t HL_APG[HL_NAPX] = {11469, 10240, 9830, 9011}; /* Q14: 0.7, 0.625, 0.6, 0.55 */
 
-#define HL_COMB_LEN (467u + 509u + 547u + 593u + 631u + 673u + 709u + 743u + HL_NL)
+#define HL_COMB_LEN (701u + 769u + 829u + 887u + 953u + 1021u + 1091u + 1163u + HL_NL)
 #define HL_AP_LEN   (131u + 307u)
 #define HL_APX_LEN  (89u + 223u)
 
@@ -215,7 +215,7 @@ static inline void hall_send(const int32_t *rev_in)
     hl.x = xp, hl.hp = hp, hl.he = he;
 }
 
-#define HL_LFO ((uint32_t)(0.37 * CTL / FS * 4294967296.0))
+#define HL_LFO ((uint32_t)(0.17 * CTL / FS * 4294967296.0))
 static __attribute__((noinline)) void rev_hall(const int32_t *rev_in, int32_t *out, uint32_t n)
 {
     int16_t *b = rev_comb, *a = rev_ap;
