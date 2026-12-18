@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Automated verification of SMKOrgan v0.2 (Giubiasco Mascioni 2008 ADPCM ROMpler) WebAssembly simulator:
-// Tests zero-import WASM boot, 240x240 LCD renders, earthy 2x8 RGB pad palette, 4 Global Scenes,
-// individual division level switching & ON/OFF, Momentary Auto-Bass Sustain Pedal (CC64, -1 oct),
-// stereo RMS/peak/clipping/reverb tail, and outputs build/emu/giubiasco_demo.wav + LCD screenshots.
+// Automated verification of SMKOrgan v0.3-hifi (Giubiasco Mascioni 2008 6-bit BRR 3-Sound Engine):
+// Tests zero-import WASM boot, 240x240 LCD renders, earthy 2x8 RGB pad palette, all 3 Core Sounds
+// across long >1.8s sustain loops, Momentary Auto-Bass Sustain Pedal (CC64), 100% MASTER soft-limiter
+// headroom guard (zero hard clipping!), and outputs build/emu/giubiasco_demo.wav + LCD screenshots.
 import fs from "node:fs";
 import path from "node:path";
 
@@ -103,29 +103,31 @@ const splashPx = captureRGB565toPPM("build/emu/screen_splash.ppm");
 console.log(`Splash LCD non-black pixels: ${splashPx} / 57600`);
 if (splashPx < 5000) throw new Error("Splash screen looks blank!");
 
-// 2. Advance past 1.2s splash to HOME console (boots in Scene 1: Suave Geral)
+// 2. Advance past 1.2s splash to HOME console (boots in Sound 1: 1 SUAVE)
 renderMs(1300);
 const homePx = captureRGB565toPPM("build/emu/screen_home.ppm");
 console.log(`Home LCD non-black pixels:   ${homePx} / 57600 (draws=${ex.web_screen_draws()})`);
 if (homePx < 8000) throw new Error("Home console screen looks blank!");
 
-// Verify earthy RGB pad layout in Scene 1 (GO=0, AUX=0, PED=0, Scene=0)
+// Verify earthy RGB pad layout in Sound 1 (MAN=0, PED=0, Scene=0)
 const rgb = (p) => ex.web_smk_pad_rgb(p);
 console.log(
-  `Pad LEDs Scene 1: GO0=0x${rgb(0).toString(16)} GO1=0x${rgb(1).toString(16)} ` +
-  `AX0=0x${rgb(3).toString(16)} PD0=0x${rgb(8).toString(16)} ` +
-  `S1(P6)=0x${rgb(6).toString(16)} S2(P7)=0x${rgb(7).toString(16)}`
+  `Pad LEDs Sound 1: MAN_SV(P0)=0x${rgb(0).toString(16)} MAN_PL(P1)=0x${rgb(1).toString(16)} ` +
+  `PED_SV(P8)=0x${rgb(8).toString(16)} PED_FT(P9)=0x${rgb(9).toString(16)} ` +
+  `S1(P5)=0x${rgb(5).toString(16)} S2(P6)=0x${rgb(6).toString(16)} S3(P7)=0x${rgb(7).toString(16)}`
 );
-if (rgb(0) === 0 || rgb(3) === 0 || rgb(8) === 0) throw new Error("Active division pads must be lit!");
-if (rgb(1) !== 0 || rgb(2) !== 0 || rgb(4) !== 0 || rgb(9) !== 0) {
+if (rgb(0) === 0 || rgb(2) === 0 || rgb(8) === 0 || rgb(10) === 0) {
+  throw new Error("Active division/selection pads must be lit!");
+}
+if (rgb(1) !== 0 || rgb(3) !== 0 || rgb(4) !== 0 || rgb(9) !== 0 || rgb(12) !== 0) {
   throw new Error("Inactive individual selection pads must be completely OFF (0x000000)!");
 }
-if (rgb(6) <= rgb(7) || rgb(7) === 0) {
-  throw new Error("Scene 1 (P6) must be vivid and inactive Scene 2 (P7) must remain dimly lit!");
+if (rgb(5) <= rgb(6) || rgb(6) === 0 || rgb(7) === 0) {
+  throw new Error("Sound 1 (P5) must be vivid and inactive Sounds 2/3 (P6/P7) must remain dimly lit!");
 }
 
-// 3. Test all 4 Global Scenes via right 2x2 pad block (P6, P7, P14, P15) + real ADPCM sustain loops (>1.6s!)
-function playSceneDemo(label, scenePad, notesCh1, holdMs = 1700, relMs = 800) {
+// 3. Test all 3 Core Sounds (P5, P6, P7) with long >2.0s holds crossing the ~1.0s BRR-6 sustain loops!
+function playSceneDemo(label, scenePad, notesCh1, holdMs = 2200, relMs = 900) {
   tapPad(scenePad);
   renderMs(60);
   for (const n of notesCh1) sendMidi(0x90, n, 100);
@@ -135,31 +137,27 @@ function playSceneDemo(label, scenePad, notesCh1, holdMs = 1700, relMs = 800) {
   console.log(
     `${label.padEnd(24)} | RMS L=${st.rmsL.toFixed(4)} R=${st.rmsR.toFixed(4)} Diff=${st.rmsDiff.toFixed(4)} Peak=${st.peak.toFixed(4)} | ReverbTail=${tail.rmsL.toFixed(4)}`
   );
-  if (st.rmsL < 0.015 || st.rmsR < 0.015) throw new Error(`${label}: signal too quiet!`);
+  if (st.rmsL < 0.012 || st.rmsR < 0.012) throw new Error(`${label}: signal too quiet!`);
   if (st.peak >= 0.495) throw new Error(`${label}: DAC hard clipping detected (${st.peak} / 0.5000 FS)!`);
-  if (st.rmsDiff < 0.004) throw new Error(`${label}: stereo image collapsed!`);
-  if (tail.rmsL < 0.002) throw new Error(`${label}: church reverb tail missing!`);
+  if (st.rmsDiff < 0.003) throw new Error(`${label}: stereo image collapsed!`);
+  if (tail.rmsL < 0.0015) throw new Error(`${label}: church reverb tail missing!`);
   return { st, tail };
 }
 
-playSceneDemo("S1 Suave Geral",       6,  [48, 55, 60, 64, 67]);
-playSceneDemo("S2 Solo Aux+PedTutti", 7,  [48, 55, 60, 64, 67, 72]);
-playSceneDemo("S3 Medio Geral",       14, [48, 52, 55, 60, 64, 67]);
-playSceneDemo("S4 Tutti Geral",       15, [48, 52, 55, 60, 64, 67, 72, 76]);
+playSceneDemo("S1 Suave (Prin+Fl)",     5, [48, 55, 60, 64, 67]);
+playSceneDemo("S2 Suave + Ped Forte",   6, [48, 55, 60, 64, 67, 72]);
+playSceneDemo("S3 Tutti Organo Pleno",  7, [48, 52, 55, 60, 64, 67, 72, 76]);
 
-// 4. Test Momentary Auto-Bass Sustain Pedal (CC64) with Pedale fixed OFF (P13)!
-tapPad(13); // Mute Pedale fixed ON -> Pedale now responds ONLY to Sustain Pedal!
+// 4. Test Momentary Auto-Bass Sustain Pedal (CC64) with Pedale unlatched (P10)!
+tapPad(10); // Mute Pedale fixed ON -> Pedale now responds ONLY to Sustain Pedal!
 renderMs(60);
-if (rgb(13) !== 0) throw new Error("Expected Pad 13 (PED ON/OFF) OFF when Pedale unlatched!");
+if (rgb(10) !== 0) throw new Error("Expected Pad 10 (PED ON) OFF when Pedale unlatched!");
 
-// Play GO+AUX chord WITHOUT sustain pedal
 for (const n of [48, 55, 60, 64]) sendMidi(0x90, n, 100);
 const noPed = renderMs(900, true);
-// Press Sustain Pedal (CC64 = 127) -> Momentary Auto-Bass Pedale Tutti kicks in 1 octave below C3!
 sendMidi(0xB0, 64, 127);
 const withPed = renderMs(1200, true);
-if (rgb(13) === 0) throw new Error("Expected Pad 13 to light up while Sustain Pedal Auto-Bass is held!");
-// Release Sustain Pedal (CC64 = 0)
+if (rgb(10) === 0) throw new Error("Expected Pad 10 to light up while Sustain Pedal Auto-Bass is held!");
 sendMidi(0xB0, 64, 0);
 renderMs(250, true);
 for (const n of [48, 55, 60, 64]) sendMidi(0x80, n, 0);
@@ -168,14 +166,31 @@ console.log(
   `Auto-Bass CC64 Test      | NoPed RMS=${noPed.rmsL.toFixed(4)} -> WithPed RMS=${withPed.rmsL.toFixed(4)} (Peak=${withPed.peak.toFixed(4)})`
 );
 if (withPed.rmsL <= noPed.rmsL * 1.03) {
-  throw new Error(`Expected Auto-Bass Pedale Tutti to boost energy (${noPed.rmsL} -> ${withPed.rmsL})`);
+  throw new Error(`Expected Auto-Bass Pedale Forte to boost energy (${noPed.rmsL} -> ${withPed.rmsL})`);
 }
 
-// Re-enable Pedale fixed ON and capture Tutti Home + MIX + FX + GLO screens
-tapPad(13);
+// Re-enable Pedale fixed ON and test 100% MASTER soft-knee limiter stress test!
+tapPad(10);
 renderMs(60);
 captureRGB565toPPM("build/emu/screen_tutti.ppm");
 
+// Crank K1 (MASTER encoder, index 0) to 100% and play an 8-note Organo Pleno + Pedale Forte chord!
+for (let i = 0; i < 40; i++) {
+  ex.web_smk_enc(0, 4);
+  renderMs(5);
+}
+for (const n of [36, 48, 52, 55, 60, 64, 67, 72]) sendMidi(0x90, n, 127);
+const stress = renderMs(1000, false);
+for (const n of [36, 48, 52, 55, 60, 64, 67, 72]) sendMidi(0x80, n, 0);
+renderMs(300, false);
+console.log(
+  `100% MASTER Limiter Test | RMS L=${stress.rmsL.toFixed(4)} Peak=${stress.peak.toFixed(4)} / 0.5000 FS`
+);
+if (stress.peak >= 0.495) {
+  throw new Error(`100% MASTER stress test hard-clipped (${stress.peak} / 0.5000 FS)!`);
+}
+
+// Capture MIX + FX + GLO screens
 tapButton(1 << 13); // PARA -> DIVISIONS/MIXER
 renderMs(60);
 captureRGB565toPPM("build/emu/screen_mix.ppm");
@@ -216,4 +231,4 @@ wavHdr.writeUInt16LE(16, 34);
 wavHdr.write("data", 36);
 wavHdr.writeUInt32LE(pcm.length, 40);
 fs.writeFileSync("build/emu/giubiasco_demo.wav", Buffer.concat([wavHdr, pcm]));
-console.log(`ALL v0.2 ADPCM TESTS PASSED! Wrote build/emu/giubiasco_demo.wav (${(totalFrames / FS).toFixed(1)}s stereo)`);
+console.log(`ALL v0.3 HI-FI BRR-6 TESTS PASSED! Wrote build/emu/giubiasco_demo.wav (${(totalFrames / FS).toFixed(1)}s stereo)`);

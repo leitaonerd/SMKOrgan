@@ -18,7 +18,7 @@ static const uint16_t HL_LEN[8] = {701, 769, 829, 887, 953, 1021, 1091, 1163}; /
 #define HL_LPM 0x69u
 #define HL_KD(d) (32767 - (d) * 180)
 #define HL_LOUD 32
-#define HL_OUT 4
+#define HL_OUT 5
 static const uint16_t HL_AP[HL_NAPX] = {131, 307, 89, 223};
 static const int16_t HL_APG[HL_NAPX] = {11469, 10240, 9830, 9011}; /* Q14: 0.7, 0.625, 0.6, 0.55 */
 
@@ -37,7 +37,7 @@ static struct {
     uint8_t  rtype;
     uint8_t  side;
     int32_t  lp[HL_NL], le[HL_NL];
-    int32_t  x, m, s, hp, he;
+    int32_t  x, m, s, hp, he, hp2, he2;
     int16_t  g[HL_NL], sz;
     uint32_t ph;
     int32_t  sd[CTL];
@@ -104,6 +104,23 @@ static inline int32_t spk_bass(int32_t m)
     return sb_hl + (sb_hl >> 1);
 }
 
+static inline int32_t soft_limit16(int32_t x)
+{
+    /* Transparent below +-24576 (-2.5 dBFS); smooth C1 soft knee asymptotic to +-32200.
+     * Prevents hard-clip crackling even at 100% MASTER + full Organo Pleno chords! */
+    int32_t a = x < 0 ? -x : x;
+    if (a <= 24576)
+        return x;
+    {
+        int32_t e = a - 24576;
+        int32_t y;
+        if (e > 262143)
+            e = 262143;
+        y = 24576 + (e * 7624) / (e + 7624);
+        return x < 0 ? -y : y;
+    }
+}
+
 static inline void master_out(int32_t *l, int32_t *r)
 {
     *l = dc_block(*l, &dc_l, &dce_l);
@@ -116,8 +133,8 @@ static inline void master_out(int32_t *l, int32_t *r)
         *r = lowcut1(*r, &lc_r1, &lce[2], sh);
         *r = lowcut1(*r, &lc_r2, &lce[3], sh) + b;
     }
-    *l = *l > 32767 ? 32767 : *l < -32768 ? -32768 : *l;
-    *r = *r > 32767 ? 32767 : *r < -32768 ? -32768 : *r;
+    *l = soft_limit16(*l);
+    *r = soft_limit16(*r);
 }
 
 /* Timing helpers kept for seq.c compatibility */
@@ -202,17 +219,23 @@ static inline void hall_end_lp(const int16_t *b, int16_t *y, uint32_t n, int32_t
 static inline void hall_send(const int32_t *rev_in)
 {
     uint32_t i;
-    int32_t xp = hl.x, hp = hl.hp, he = hl.he;
+    int32_t xp = hl.x, hp = hl.hp, he = hl.he, hp2 = hl.hp2, he2 = hl.he2;
     for (i = 0; i < HL_NC; i++) {
         int32_t x = (xp + 2 * rev_in[2u * i] + rev_in[2u * i + 1u]) >> 2, v;
         xp = rev_in[2u * i + 1u];
-        x = mulq15(clamp(x, -262143, 262143), 2580);
+        /* +3.1 dB extra internal FDN headroom prevents 16-bit comb saturation on Organo Pleno */
+        x = mulq15(clamp(x, -262143, 262143), 1800);
+        /* 2nd-order ~215 Hz HPF at 22.05 kHz keeps Pedale sub-bass clean & dry (zero reverb mud!) */
         v = x - hp + he;
-        he = v & 31;
-        hp += v >> 5;
-        hl.bx[i] = x - hp;
+        he = v & 15;
+        hp += v >> 4;
+        x -= hp;
+        v = x - hp2 + he2;
+        he2 = v & 15;
+        hp2 += v >> 4;
+        hl.bx[i] = x - hp2;
     }
-    hl.x = xp, hl.hp = hp, hl.he = he;
+    hl.x = xp; hl.hp = hp; hl.he = he; hl.hp2 = hp2; hl.he2 = he2;
 }
 
 #define HL_LFO ((uint32_t)(0.17 * CTL / FS * 4294967296.0))
@@ -304,7 +327,7 @@ static void rev_clear(void)
     for (i = 0; i < HL_APX_LEN; i++)  rev_apx[i] = 0;
     for (i = 0; i < HL_NL; i++)       hl.lp[i] = hl.le[i] = 0;
     for (i = 0; i < HL_NAPX; i++)     hl.d[i] = 0;
-    hl.x = hl.m = hl.s = hl.hp = hl.he = 0;
+    hl.x = hl.m = hl.s = hl.hp = hl.he = hl.hp2 = hl.he2 = 0;
 }
 
 static int32_t part_buf[CTL];

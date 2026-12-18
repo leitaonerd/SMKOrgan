@@ -1,13 +1,13 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 SMKOrgan Contributors (Giubiasco Mascioni 2008 Pipe Organ)
  * Built on the bare-metal SMK-37 Pro / Felucca graphics & UI framework (GPL-3.0-only). */
-/* Giubiasco v0.2 ADPCM Pipe Organ 240x240 RGB565 Console UI (organ_app.c).
+/* Giubiasco v0.3-hifi 6-bit BRR Pipe Organ 240x240 RGB565 Console UI (organ_app.c).
  *
- * Earthy Mascioni walnut/ochre/terracotta/umber console UI:
- *   0 HOME      — 3 Divisions (Grande Organo I, Auxiliar II, Pedale) x 3 Levels + ON/OFF + 4 Scenes + Status
- *   1 MIXER     — Division levels, ON/OFF, balances, and Auto-Bass coupler state
- *   2 ACOUSTICS — Cathedral Reverb (HALL/CLOUD), Size, Damping, Wind Sag, Chest Stereo, 3-band EQ
- *   3 GLOBAL    — Split mode & point, Pedale Octave (-1 OCT / 0 OCT), Temperament, A4 Tuning, Pedal, MIDI
+ * Earthy Mascioni obsidian/ochre/terracotta/umber console UI:
+ *   0 HOME      — 3 Sounds header + 2 spacious Manual/Pedale visual pipe cards + 4 fader pills (VOL/MAN/PED/REV)
+ *   1 MIXER     — Manual & Pedale timbre, ON/OFF, balances, and Reverb mix
+ *   2 ACOUSTICS — Cathedral Reverb (NAVE HALL / CATHEDRAL), Mix, Size, Air Damping, Wind Sag, Stereo, 3-band EQ
+ *   3 GLOBAL    — Key Routing, Split Note, Pedale Octave, Temperament, A4 Tuning, Pedal, MIDI
  *   4 SAVE      — Store custom registrations to flash user slots (USER 01..32)
  */
 
@@ -20,11 +20,11 @@
 #define C_CREAM   RGB565(0xf4, 0xec, 0xdc)
 #define C_DIM     RGB565(0x7c, 0x70, 0x64)
 /* Earthy Mascioni Organ Palette (matches physical 2x8 RGB pads) */
-#define C_OCHRE   RGB565(0xe8, 0xb4, 0x44)   /* Grande Organo I: warm ochre gold */
+#define C_OCHRE   RGB565(0xe8, 0xb4, 0x44)   /* Manual / Sound 1: warm ochre gold */
 #define C_GOLD    C_OCHRE
-#define C_TERRA   RGB565(0xea, 0x74, 0x2e)   /* Manual Auxiliar II: terracotta orange */
+#define C_TERRA   RGB565(0xea, 0x74, 0x2e)   /* Sound 2 / Reverb accent: terracotta orange */
 #define C_UMBER   RGB565(0xc6, 0x8b, 0x5a)   /* Pedale: warm umber sienna */
-#define C_RUST    RGB565(0xdc, 0x42, 0x24)   /* Tutti accent */
+#define C_RUST    RGB565(0xdc, 0x42, 0x24)   /* Sound 3 Tutti accent */
 #define C_IVORY   RGB565(0xfa, 0xf3, 0xe6)
 #define C_CHR_HI  RGB565(0xe6, 0xd6, 0xb8)
 #define C_CHR     RGB565(0xa6, 0x8e, 0x6c)
@@ -39,7 +39,7 @@ static uint32_t smk_sig(void);
 static void smk_btn_leds(void);
 #endif
 
-static uint8_t smk_ped_fn;   /* 0 = AUTO-BASS COUPLER, 1 = NEXT SCENE */
+static uint8_t smk_ped_fn;   /* 0 = AUTO-BASS COUPLER, 1 = NEXT SOUND */
 static uint8_t smk_ped_rev;  /* 0 = NORMAL, 1 = REVERSE */
 
 enum { OA_HOME = 0, OA_MIX = 1, OA_FX = 2, OA_GLO = 3, OA_SAVE = 4 };
@@ -61,8 +61,6 @@ static uint16_t mix(uint16_t a, uint16_t b, int32_t t)
     int32_t bl = (a & 31) + ((((b & 31) - (a & 31)) * t) >> 8);
     return (uint16_t)((r << 11) | (g << 5) | bl);
 }
-
-static int oa_row_in(int32_t y) { return (uint32_t)(y + cv_oy) < cv_h; }
 
 static void box_fill(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t fill, uint16_t border)
 {
@@ -104,7 +102,6 @@ static void draw_pipe(int32_t cx, int32_t yb, int32_t w, int32_t h, uint16_t col
     cv_rect(x, yt, w, h, col);
     if (w >= 4)
         cv_rect(x + 1, yt, 1, h - 4, hi);
-    /* Tapered foot + subtle mouth lip cut */
     cv_rect(x + 1, yb - 4, w - 2, 1, cut);
     if (w >= 5) {
         cv_pset(x, yb - 1, cut);
@@ -112,33 +109,32 @@ static void draw_pipe(int32_t cx, int32_t yb, int32_t w, int32_t h, uint16_t col
     }
 }
 
-/* Draw 1 / 3 / 5 architectural pipe icons inside a 3x3 registration cell */
-static void draw_cell_pipes(int32_t cx, int32_t yb, uint32_t lvl, uint8_t is_ped, uint16_t col, uint16_t hi, uint16_t cut)
+/* Draw architectural pipe clusters inside the 2x2 Hi-Fi registration tiles */
+static void draw_hifi_pipes(int32_t cx, int32_t yb, uint32_t lvl, uint8_t is_ped, uint16_t col, uint16_t hi, uint16_t cut)
 {
     if (is_ped) {
         if (lvl == 0u) {
-            draw_pipe(cx, yb, 7, 23, col, hi, cut);
-        } else if (lvl == 1u) {
-            draw_pipe(cx - 8, yb, 8, 26, col, hi, cut);
-            draw_pipe(cx + 7, yb, 6, 20, col, hi, cut);
+            /* Subbasso 16' + Flauto 8' */
+            draw_pipe(cx - 10, yb, 8, 28, col, hi, cut);
+            draw_pipe(cx + 10, yb, 7, 22, col, hi, cut);
         } else {
-            draw_pipe(cx - 14, yb, 8, 25, col, hi, cut);
-            draw_pipe(cx,      yb, 7, 21, col, hi, cut);
-            draw_pipe(cx + 14, yb, 8, 26, col, hi, cut);
+            /* Subbasso 16' + Flauto 8' + Contro Fagotto 16' */
+            draw_pipe(cx - 18, yb, 8, 27, col, hi, cut);
+            draw_pipe(cx,      yb, 7, 22, col, hi, cut);
+            draw_pipe(cx + 18, yb, 8, 30, col, hi, cut);
         }
     } else {
         if (lvl == 0u) {
-            draw_pipe(cx, yb, 6, 24, col, hi, cut);
-        } else if (lvl == 1u) {
-            draw_pipe(cx - 11, yb, 5, 19, col, hi, cut);
-            draw_pipe(cx,      yb, 6, 26, col, hi, cut);
-            draw_pipe(cx + 11, yb, 5, 19, col, hi, cut);
+            /* Principale 8' + Flauto a camino 8' */
+            draw_pipe(cx - 9, yb, 7, 28, col, hi, cut);
+            draw_pipe(cx + 9, yb, 6, 23, col, hi, cut);
         } else {
-            draw_pipe(cx - 18, yb, 5, 24, col, hi, cut);
-            draw_pipe(cx - 9,  yb, 4, 18, col, hi, cut);
-            draw_pipe(cx,      yb, 6, 26, col, hi, cut);
-            draw_pipe(cx + 9,  yb, 4, 18, col, hi, cut);
-            draw_pipe(cx + 18, yb, 5, 24, col, hi, cut);
+            /* Organo Pleno (GO + Positivo): 5-pipe grand chorus facade */
+            draw_pipe(cx - 24, yb, 6, 27, col, hi, cut);
+            draw_pipe(cx - 12, yb, 5, 21, col, hi, cut);
+            draw_pipe(cx,      yb, 7, 30, col, hi, cut);
+            draw_pipe(cx + 12, yb, 5, 21, col, hi, cut);
+            draw_pipe(cx + 24, yb, 6, 27, col, hi, cut);
         }
     }
 }
@@ -161,30 +157,6 @@ static void rtext(int32_t xr, int32_t ytop, const aafont_t *f, const char *s, ui
     cv_text_on(xr - text_w(f, s), ytop - cap_y(f), f, s, fg, bg);
 }
 
-static void wood(int32_t x, int32_t y, int32_t w, int32_t h)
-{
-    static const uint16_t W[3] = {RGB565(0x46, 0x20, 0x0d), RGB565(0x6e, 0x35, 0x16), RGB565(0x4c, 0x23, 0x0e)};
-    int32_t i, j;
-    for (j = y; j < y + h; j++)
-        if (oa_row_in(j))
-            for (i = x; i < x + w; i++) {
-                int32_t t = (j - y) * 512 / (h > 1 ? h - 1 : 1);
-                uint16_t c = t < 256 ? mix(W[0], W[1], t) : mix(W[1], W[2], t - 256);
-                int32_t g = (i * 3 + (j - y) * 17 + ((i * i) >> 7)) % 23;
-                if (g < 2)
-                    c = mix(c, RGB565(0x2a, 0x12, 0x07), 110);
-                else if (g == 9)
-                    c = mix(c, RGB565(0xa4, 0x58, 0x28), 64);
-                cv_pset(i, j, c);
-            }
-}
-
-static void brass_trim(int32_t x, int32_t y, int32_t w)
-{
-    cv_rect(x, y, w, 1, C_CHR_HI);
-    cv_rect(x, y + 1, w, 1, C_CHR_LO);
-}
-
 static void oa_flash_ex(const char *s, uint8_t low)
 {
     str_cpy(oa_msg, s, sizeof oa_msg);
@@ -195,14 +167,13 @@ static void oa_flash(const char *s) { oa_flash_ex(s, 0u); }
 static void oa_flash_low(const char *s) { oa_flash_ex(s, 1u); }
 
 /* ----------------------------------------------------- labels & scenes --- */
-static const char *const SPLIT_NAMES[3] = {"LAYER GO+AX", "SPLIT GO|AX", "SPLIT PD|MN"};
+static const char *const SPLIT_NAMES[2] = {"FULL MANUAL", "SPLIT PD|MN"};
 static const char *const TEMP_NAMES[3]  = {"VALLOTTI", "EQUAL 12", "MEANTONE"};
 static const char *const RVB_NAMES[2]   = {"NAVE HALL", "CATHEDRAL"};
 static const char *const NOTE_NAMES[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
-static const char *const GO_LVL_LBL[3]  = {"FLAUTO 8'", "PR+FL+GAM", "TUTTI GO"};
-static const char *const AX_LVL_LBL[3]  = {"BORD+FL4", "CORNET 5R", "TUTTI AUX"};
-static const char *const PD_LVL_LBL[3]  = {"FLAUTO 8'", "SUB+FLAUT", "SUB+FL+FG"};
-static const char *const SC_SHORT[4]    = {"SUAVE", "SOLO", "MEDIO", "TUTTI"};
+static const char *const MAN_LVL_LBL[2] = {"PRIN+FL 8'", "PLENO"};
+static const char *const PED_LVL_LBL[2] = {"SUB+FLAUT", "SUB+FL+FG"};
+static const char *const SC_SHORT[3]    = {"SUAVE", "SUAVE+PED+", "TUTTI"};
 
 static void fmt_midi_note(char *dst, uint32_t midi)
 {
@@ -224,13 +195,12 @@ static void oa_load_factory(uint32_t pi)
     TSEL->p[P_REV] = (int16_t)GIU_SCENES[pi].rev_send;
     song.g[G_RTYPE] = (int16_t)ORG_RVB[pi][0];
     song.g[G_RSIZE] = (int16_t)ORG_RVB[pi][1];
-    song.g[G_RDAMP] = 74;
+    song.g[G_RDAMP] = 98; /* Bright, unmuffled stone church reflections! */
     panic_req |= 1u;
     oa_flash(GIU_SCENES[pi].name);
 }
 
-/* Switch one of the 4 global scenes live via the 2x2 pad block without overriding
- * the user's ON/OFF division mute state or Reverb/Split settings */
+/* Switch one of the 3 Sounds live while keeping the user's Pedale ON/OFF & Reverb settings */
 static void oa_apply_scene(uint32_t sc)
 {
     sc %= ORG_NFACTORY;
@@ -251,7 +221,7 @@ static void oa_preset(int32_t dir)
 static void oa_cfg_load(void)
 {
     uint8_t *cfg = set_bytes[0];
-    if (cfg[0] == 0x47u && cfg[1] == 0x32u) { /* "G2" magic (v0.2) */
+    if (cfg[0] == 0x47u && cfg[1] == 0x33u) { /* "G3" magic (v0.3-hifi) */
         uint32_t hz = 400u + cfg[2];
         org_set_tuning(hz <= 466u ? hz : 440u);
         smk_ped_fn = cfg[3] & 1u;
@@ -266,7 +236,7 @@ static void oa_cfg_save(void)
 {
     uint8_t *cfg = set_bytes[0];
     cfg[0] = 0x47u;
-    cfg[1] = 0x32u;
+    cfg[1] = 0x33u;
     cfg[2] = (uint8_t)(org_tune_hz - 400u);
     cfg[3] = smk_ped_fn;
     cfg[4] = smk_ped_rev;
@@ -284,7 +254,6 @@ static void oa_splash(void)
         cv_begin(240u, 120u, C_BG);
         cv_oy = -(int32_t)y;
 
-        /* Clean minimalist Mascioni pipe organ facade silhouette */
         {
             static const uint8_t PH[11] = {62, 52, 42, 34, 48, 72, 48, 34, 42, 52, 62};
             uint32_t p;
@@ -300,7 +269,7 @@ static void oa_splash(void)
         }
 
         ctext(120, 152, &AF_L, "SMKORGAN", C_IVORY, C_BG);
-        ctext(120, 186, &AF_S, "GIUBIASCO  2008", C_OCHRE, C_BG);
+        ctext(120, 186, &AF_S, "GIUBIASCO  HI-FI", C_OCHRE, C_BG);
         ctext(120, 212, &AF_X, ORGANVAVE_VERSION, C_DIM, C_BG);
         cv_blit(0u, y);
     }
@@ -313,7 +282,7 @@ static void oa_init(void)
     oa_page = OA_HOME;
     oa_mix_cur = oa_fx_cur = oa_glo_cur = 0u;
     oa_save_slot = 0u;
-    oa_load_factory(0u); /* Boot into 1 SUAVE GERAL with Giubiasco Nave Hall reverb */
+    oa_load_factory(0u);
     oa_msg_until = 0u;
     oa_sig_prev = 0xFFFFFFFFu;
 }
@@ -326,13 +295,11 @@ static void oa_cc_poll(void)
         if ((fm_cc_pend[cc >> 5] >> (cc & 31u)) & 1u) {
             uint8_t val = fm_cc_rx[cc];
             fm_cc_pend[cc >> 5] &= ~(1u << (cc & 31u));
-            if (cc == 20u) org_set(OP_GO_LVL,  val % 3u);
-            else if (cc == 21u) org_set(OP_AUX_LVL, val % 3u);
-            else if (cc == 22u) org_set(OP_PED_LVL, val % 3u);
-            else if (cc == 23u) org_set(OP_GO_ON,  val >= 64u ? 1u : 0u);
-            else if (cc == 24u) org_set(OP_AUX_ON, val >= 64u ? 1u : 0u);
-            else if (cc == 25u) org_set(OP_PED_ON, val >= 64u ? 1u : 0u);
-            else if (cc >= 26u && cc <= 29u && val >= 64u) oa_apply_scene(cc - 26u);
+            if (cc == 20u) org_set(OP_MAN_LVL, val & 1u);
+            else if (cc == 22u) org_set(OP_PED_LVL, val & 1u);
+            else if (cc == 23u) org_set(OP_MAN_ON,  val >= 64u ? 1u : 0u);
+            else if (cc == 25u) org_set(OP_PED_ON,  val >= 64u ? 1u : 0u);
+            else if (cc >= 26u && cc <= 28u && val >= 64u) oa_apply_scene(cc - 26u);
         }
     }
 }
@@ -347,47 +314,45 @@ static void draw_header(const char *title, const char *right_lbl)
         rtext(230, 10, &AF_S, right_lbl, C_OCHRE, C_PANEL);
 }
 
-/* Minimalist 1-inch HOME screen:
- *   Top (0..38)     : 2x2 Scene pad glyph + bold Scene name + clean Key Range / Transpose badge
- *   Center (46..182): Hero 3x3 Visual Pipe Matrix (I GO, II AUX, P PED x Suave / Medio / Tutti)
- *   Bottom (190..234): 4 sleek rounded fader bars (VOL, I, II, P) mirroring physical F1..F4 */
-static void draw_matrix_row(int32_t y, const char *tag, uint8_t lv, uint8_t on, uint8_t pulse_ivory,
-                            uint8_t is_ped, uint16_t accent)
+/* Spacious 2x2 Hi-Fi Visual Pipe Row (y, tag M/P, 2 wide 90x56 tiles with pipe glyphs + labels) */
+static void draw_hifi_row(int32_t y, const char *tag, uint8_t lv, uint8_t on, uint8_t pulse_ivory,
+                          uint8_t is_ped, const char *lbl0, const char *lbl1, uint16_t accent)
 {
     uint32_t i;
-    /* Left division status pill (26x40) — solid glow when ON, dark recessed when OFF */
+    const char *lbls[2] = {lbl0, lbl1};
     uint16_t p_fill = pulse_ivory ? C_IVORY : (on ? accent : C_SLOT);
     uint16_t p_bdr  = pulse_ivory ? C_IVORY : (on ? accent : C_PANEL2);
     uint16_t p_fg   = (on || pulse_ivory) ? C_BG : C_DIM;
-    rrect_card(10, y, 26, 40, p_fill, p_bdr, 0u);
-    ctext(23, y + 13, &AF_M, tag, p_fg, p_fill);
 
-    /* 3 intensity tiles (58x40 each, 6px gaps) with purely visual organ pipe glyphs */
-    for (i = 0u; i < 3u; i++) {
-        int32_t bx = 44 + (int32_t)i * 64;
+    rrect_card(10, y, 28, 56, p_fill, p_bdr, 0u);
+    ctext(24, y + 21, &AF_M, tag, p_fg, p_fill);
+
+    for (i = 0u; i < 2u; i++) {
+        int32_t bx = 46 + (int32_t)i * 95;
         uint8_t sel = (lv == i);
-        uint16_t fill, bdr, pcol, phi;
+        uint16_t fill, bdr, pcol, phi, tcol;
         if (sel && on) {
-            fill = mix(C_PANEL, accent, 54);
+            fill = mix(C_PANEL, accent, 56);
             bdr  = pulse_ivory ? C_IVORY : accent;
             pcol = C_IVORY;
             phi  = accent;
+            tcol = C_IVORY;
         } else if (sel) {
-            /* Armed registration while division is muted */
             fill = C_SLOT;
             bdr  = mix(C_PANEL2, accent, 115);
             pcol = mix(C_DIM, accent, 90);
             phi  = pcol;
+            tcol = mix(C_DIM, C_CREAM, 90);
         } else {
             fill = C_SLOT;
             bdr  = C_PANEL2;
             pcol = mix(C_SLOT, C_DIM, 52);
             phi  = pcol;
+            tcol = C_DIM;
         }
-        rrect_card(bx, y, 58, 40, fill, bdr, (uint8_t)(sel && on));
-        draw_cell_pipes(bx + 29, y + 33, i, is_ped, pcol, phi, fill);
-        if (sel && on)
-            cv_rect(bx + 12, y + 35, 34, 2, bdr);
+        rrect_card(bx, y, 89, 56, fill, bdr, (uint8_t)(sel && on));
+        draw_hifi_pipes(bx + 44, y + 37, i, is_ped, pcol, phi, fill);
+        ctext(bx + 44, y + 42, &AF_X, lbls[i], tcol, fill);
     }
 }
 
@@ -410,28 +375,25 @@ static void draw_fader_pill(int32_t x, int32_t w, const char *lbl, int32_t pct, 
 
 static void draw_home(void)
 {
-    static const uint16_t SCOL[4] = {C_OCHRE, C_TERRA, C_UMBER, C_RUST};
-    uint8_t sc = org_patch[OP_SCENE];
-    uint8_t go_on  = org_patch[OP_GO_ON];
-    uint8_t aux_on = org_patch[OP_AUX_ON];
-    uint8_t ped_on = org_patch[OP_PED_ON];
+    static const uint16_t SCOL[3] = {C_OCHRE, C_TERRA, C_RUST};
+    uint8_t sc      = org_patch[OP_SCENE];
+    uint8_t man_on  = org_patch[OP_MAN_ON];
+    uint8_t ped_on  = org_patch[OP_PED_ON];
     uint8_t ped_eff = (uint8_t)(ped_on || org_sustain);
-    uint8_t smode = org_patch[OP_SPLIT_MODE] % 3u;
-    int32_t tr = TSEL->p[P_TRANS];
+    uint8_t smode   = org_patch[OP_SPLIT_MODE] & 1u;
+    int32_t tr      = TSEL->p[P_TRANS];
     char b[16];
     uint32_t i;
 
-    /* 1. Minimalist Top Bar (y = 0..38): 2x2 Scene glyph + Scene title + Range/Transpose badge */
-    for (i = 0u; i < 4u; i++) {
-        int32_t sx = 10 + (int32_t)(i & 1u) * 8;
-        int32_t sy = 11 + (int32_t)(i >> 1) * 8;
-        uint16_t c = (sc == i) ? SCOL[i] : mix(C_SLOT, SCOL[i], 55);
-        cv_rect(sx, sy, 6, 6, c);
+    /* 1. Top Bar (y = 0..38): 3-Sound dot bar + Sound title + Routing & Range/Transpose badge */
+    for (i = 0u; i < 3u; i++) {
+        int32_t sx = 10 + (int32_t)i * 8;
+        uint16_t c = (sc == i) ? SCOL[i] : mix(C_SLOT, SCOL[i], 60);
+        cv_rect(sx, 13, 6, 12, c);
     }
-    ltext(32, 11, &AF_M, sc < ORG_NFACTORY ? SC_SHORT[sc] : "CUSTOM",
+    ltext(40, 11, &AF_M, sc < ORG_NFACTORY ? SC_SHORT[sc] : "CUSTOM",
           sc < ORG_NFACTORY ? C_IVORY : C_DIM, C_BG);
 
-    /* Right side: clean routing icon + Transpose (if active) or key range (C2-C5) */
     if (tr != 0) {
         b[0] = tr > 0 ? '+' : '-';
         fmt_int(b + 1, tr > 0 ? tr : -tr);
@@ -446,33 +408,27 @@ static void draw_home(void)
         fmt_int(b + str_len(b), hi_oct);
         rtext(230, 13, &AF_S, b, song.octave ? C_OCHRE : C_DIM, C_BG);
     }
-    /* Tiny geometric routing glyph left of range badge (x=166..178): == Layer, | Split */
-    if (smode == 0u) {
-        cv_rect(164, 15, 10, 2, C_OCHRE);
-        cv_rect(164, 20, 10, 2, C_TERRA);
-    } else {
-        uint16_t lc = (smode == 2u) ? C_UMBER : C_OCHRE;
-        uint16_t rc = (smode == 2u) ? C_OCHRE : C_TERRA;
-        cv_rect(164, 15, 4, 7, lc);
-        cv_rect(170, 15, 4, 7, rc);
+    if (smode) {
+        cv_rect(166, 15, 4, 7, C_UMBER);
+        cv_rect(172, 15, 4, 7, C_OCHRE);
     }
     cv_rect(10, 38, 220, 1, C_PANEL2);
 
-    /* 2. Hero 3x3 Visual Pipe Matrix (y = 46..182) */
-    draw_matrix_row(46,  "I",  org_patch[OP_GO_LVL]  % 3u, go_on,   0u, 0u, C_OCHRE);
-    draw_matrix_row(94,  "II", org_patch[OP_AUX_LVL] % 3u, aux_on,  0u, 0u, C_TERRA);
-    draw_matrix_row(142, "P",  org_patch[OP_PED_LVL] % 3u, ped_eff, (uint8_t)(org_sustain && !ped_on), 1u, C_UMBER);
+    /* 2. Hero 2x2 Hi-Fi Visual Pipe Cards (y = 50..176) */
+    draw_hifi_row(50,  "M", org_patch[OP_MAN_LVL] & 1u, man_on,  0u, 0u, "SUAVE", "PLENO", C_OCHRE);
+    draw_hifi_row(118, "P", org_patch[OP_PED_LVL] & 1u, ped_eff, (uint8_t)(org_sustain && !ped_on), 1u, "SUAVE", "FORTE", C_UMBER);
 
-    /* 3. Bottom Minimal Mixer Footer (y = 188..234): 4 fader bars mirroring physical F1..F4 */
+    /* 3. Bottom Mixer Footer (y = 188..234): 4 fader bars mirroring physical F1..F4 */
     cv_rect(10, 188, 220, 1, C_PANEL2);
     {
-        int32_t ex_pct = (int32_t)((60u - (org_patch[OP_EXPR] <= 60u ? org_patch[OP_EXPR] : 60u)) * 100u / 60u);
-        int32_t sw_pct = (int32_t)(((uint32_t)org.swell * 100u + 16384u) >> 15);
+        int32_t ex_pct  = (int32_t)((60u - (org_patch[OP_EXPR] <= 60u ? org_patch[OP_EXPR] : 60u)) * 100u / 60u);
+        int32_t sw_pct  = (int32_t)(((uint32_t)org.swell * 100u + 16384u) >> 15);
         int32_t vol_pct = (ex_pct * sw_pct + 50) / 100;
+        int32_t rev_pct = (int32_t)(TSEL->p[P_REV] * 100 / 127);
         draw_fader_pill(10,  46, "VOL", vol_pct, 1u, C_IVORY);
-        draw_fader_pill(68,  46, "I",   (int32_t)org_patch[OP_GO_BAL],  go_on,   C_OCHRE);
-        draw_fader_pill(126, 46, "II",  (int32_t)org_patch[OP_AUX_BAL], aux_on,  C_TERRA);
-        draw_fader_pill(184, 46, "P",   (int32_t)org_patch[OP_PED_BAL], ped_eff, C_UMBER);
+        draw_fader_pill(68,  46, "MAN", (int32_t)org_patch[OP_MAN_BAL], man_on,  C_OCHRE);
+        draw_fader_pill(126, 46, "PED", (int32_t)org_patch[OP_PED_BAL], ped_eff, C_UMBER);
+        draw_fader_pill(184, 46, "REV", rev_pct, TSEL->p[P_REV] > 0, C_TERRA);
     }
 }
 
@@ -487,12 +443,12 @@ static void draw_list_row(int32_t y, const char *name, const char *val, uint8_t 
         rtext(230, y + 5, &AF_S, val, val_col, bg);
 }
 
-#define N_MIX_ROWS 9u
+#define N_MIX_ROWS 7u
 static void draw_mix_page(void)
 {
     static const char *const LAB[N_MIX_ROWS] = {
-        "GO I Level", "GO I Active", "Aux II Level", "Aux II Active",
-        "Pedale Level", "Pedale Fixed", "GO I Volume", "Aux II Volume", "Pedale Volume"
+        "Manual Timbre", "Manual Active", "Pedale Timbre", "Pedale Fixed",
+        "Manual Volume", "Pedale Volume", "Reverb Mix"
     };
     uint32_t i;
     draw_header("DIVISIONS", "K3:NAV K4:SET");
@@ -501,17 +457,15 @@ static void draw_mix_page(void)
         uint16_t vc = C_CREAM;
         v[0] = 0;
         switch (i) {
-        case 0: str_cpy(v, GO_LVL_LBL[org_patch[OP_GO_LVL] % 3u], sizeof v); vc = C_OCHRE; break;
-        case 1: str_cpy(v, org_patch[OP_GO_ON] ? "ON" : "OFF", sizeof v); vc = org_patch[OP_GO_ON] ? C_OCHRE : C_DIM; break;
-        case 2: str_cpy(v, AX_LVL_LBL[org_patch[OP_AUX_LVL] % 3u], sizeof v); vc = C_TERRA; break;
-        case 3: str_cpy(v, org_patch[OP_AUX_ON] ? "ON" : "OFF", sizeof v); vc = org_patch[OP_AUX_ON] ? C_TERRA : C_DIM; break;
-        case 4: str_cpy(v, PD_LVL_LBL[org_patch[OP_PED_LVL] % 3u], sizeof v); vc = C_UMBER; break;
-        case 5: str_cpy(v, org_patch[OP_PED_ON] ? "ON" : "PEDAL ONLY", sizeof v); vc = org_patch[OP_PED_ON] ? C_UMBER : C_DIM; break;
-        case 6: fmt_int(v, org_patch[OP_GO_BAL]);  str_cpy(v + str_len(v), "%", 4); break;
-        case 7: fmt_int(v, org_patch[OP_AUX_BAL]); str_cpy(v + str_len(v), "%", 4); break;
-        case 8: fmt_int(v, org_patch[OP_PED_BAL]); str_cpy(v + str_len(v), "%", 4); break;
+        case 0: str_cpy(v, MAN_LVL_LBL[org_patch[OP_MAN_LVL] & 1u], sizeof v); vc = C_OCHRE; break;
+        case 1: str_cpy(v, org_patch[OP_MAN_ON] ? "ON" : "OFF", sizeof v); vc = org_patch[OP_MAN_ON] ? C_OCHRE : C_DIM; break;
+        case 2: str_cpy(v, PED_LVL_LBL[org_patch[OP_PED_LVL] & 1u], sizeof v); vc = C_UMBER; break;
+        case 3: str_cpy(v, org_patch[OP_PED_ON] ? "ON" : "PEDAL ONLY", sizeof v); vc = org_patch[OP_PED_ON] ? C_UMBER : C_DIM; break;
+        case 4: fmt_int(v, org_patch[OP_MAN_BAL]); str_cpy(v + str_len(v), "%", 4); break;
+        case 5: fmt_int(v, org_patch[OP_PED_BAL]); str_cpy(v + str_len(v), "%", 4); break;
+        case 6: fmt_int(v, TSEL->p[P_REV] * 100 / 127); str_cpy(v + str_len(v), "%", 4); vc = C_TERRA; break;
         }
-        draw_list_row(32 + (int32_t)i * 22, LAB[i], v, i == oa_mix_cur, vc);
+        draw_list_row(34 + (int32_t)i * 26, LAB[i], v, i == oa_mix_cur, vc);
     }
 }
 
@@ -547,7 +501,7 @@ static void draw_glo_page(void)
 {
     static const char *const LAB[N_GLO_ROWS] = {
         "Key Routing", "Split Note", "Pedale Octave", "Temperament",
-        "A4 Tuning", "Sustain Pedal", "Pedal Polarity", "MIDI GO Ch", "MIDI Aux Ch"
+        "A4 Tuning", "Sustain Pedal", "Pedal Polarity", "MIDI Man Ch", "MIDI Ped Ch"
     };
     uint32_t i;
     draw_header("GLOBAL", "CONSOLE");
@@ -555,15 +509,15 @@ static void draw_glo_page(void)
         char v[20];
         v[0] = 0;
         switch (i) {
-        case 0: str_cpy(v, SPLIT_NAMES[org_patch[OP_SPLIT_MODE] % 3u], sizeof v); break;
+        case 0: str_cpy(v, SPLIT_NAMES[org_patch[OP_SPLIT_MODE] & 1u], sizeof v); break;
         case 1: fmt_midi_note(v, 36u + org_ci(OP_SPLIT_PT, org_patch[OP_SPLIT_PT])); break;
         case 2: str_cpy(v, org_patch[OP_PED_OCT] ? "SAME OCT" : "-1 OCT", sizeof v); break;
         case 3: str_cpy(v, TEMP_NAMES[org_patch[OP_TEMP] % 3u], sizeof v); break;
         case 4: fmt_int(v, (int32_t)org_tune_hz); str_cpy(v + str_len(v), " Hz", 4); break;
-        case 5: str_cpy(v, smk_ped_fn ? "NEXT SCENE" : "AUTO-BASS", sizeof v); break;
+        case 5: str_cpy(v, smk_ped_fn ? "NEXT SOUND" : "AUTO-BASS", sizeof v); break;
         case 6: str_cpy(v, smk_ped_rev ? "REVERSE" : "NORMAL", sizeof v); break;
         case 7: if (fm_ch_up) fmt_int(v, fm_ch_up); else str_cpy(v, "OMNI", sizeof v); break;
-        case 8: if (fm_ch_lo) fmt_int(v, fm_ch_lo); else str_cpy(v, "OFF", sizeof v); break;
+        case 8: if (fm_ch_pd) fmt_int(v, fm_ch_pd); else str_cpy(v, "OFF", sizeof v); break;
         }
         draw_list_row(32 + (int32_t)i * 22, LAB[i], v, i == oa_glo_cur, i == oa_glo_cur ? C_OCHRE : C_CREAM);
     }
@@ -645,17 +599,14 @@ static void oa_draw(void)
 /* ----------------------------------------------------- input handling --- */
 static void oa_mix_adjust(uint32_t row, int32_t d)
 {
-    int32_t step = d > 0 ? 1 : -1;
     switch (row) {
-    case 0: org_set(OP_GO_LVL,  (uint32_t)((org_patch[OP_GO_LVL]  + step + 3) % 3)); break;
-    case 1: org_set(OP_GO_ON,   org_patch[OP_GO_ON]  ? 0u : 1u); break;
-    case 2: org_set(OP_AUX_LVL, (uint32_t)((org_patch[OP_AUX_LVL] + step + 3) % 3)); break;
-    case 3: org_set(OP_AUX_ON,  org_patch[OP_AUX_ON] ? 0u : 1u); break;
-    case 4: org_set(OP_PED_LVL, (uint32_t)((org_patch[OP_PED_LVL] + step + 3) % 3)); break;
-    case 5: org_set(OP_PED_ON,  org_patch[OP_PED_ON] ? 0u : 1u); break;
-    case 6: org_set(OP_GO_BAL,  (uint32_t)clamp((int32_t)org_patch[OP_GO_BAL]  + d * 4, 0, 100)); break;
-    case 7: org_set(OP_AUX_BAL, (uint32_t)clamp((int32_t)org_patch[OP_AUX_BAL] + d * 4, 0, 100)); break;
-    case 8: org_set(OP_PED_BAL, (uint32_t)clamp((int32_t)org_patch[OP_PED_BAL] + d * 4, 0, 100)); break;
+    case 0: org_set(OP_MAN_LVL, org_patch[OP_MAN_LVL] ? 0u : 1u); break;
+    case 1: org_set(OP_MAN_ON,  org_patch[OP_MAN_ON]  ? 0u : 1u); break;
+    case 2: org_set(OP_PED_LVL, org_patch[OP_PED_LVL] ? 0u : 1u); break;
+    case 3: org_set(OP_PED_ON,  org_patch[OP_PED_ON]  ? 0u : 1u); break;
+    case 4: org_set(OP_MAN_BAL, (uint32_t)clamp((int32_t)org_patch[OP_MAN_BAL] + d * 4, 0, 100)); break;
+    case 5: org_set(OP_PED_BAL, (uint32_t)clamp((int32_t)org_patch[OP_PED_BAL] + d * 4, 0, 100)); break;
+    case 6: TSEL->p[P_REV] = (int16_t)clamp(TSEL->p[P_REV] + d * 4, 0, 127); break;
     }
 }
 
@@ -678,7 +629,7 @@ static void oa_glo_adjust(uint32_t row, int32_t d)
 {
     switch (row) {
     case 0:
-        org_set(OP_SPLIT_MODE, (uint32_t)((org_patch[OP_SPLIT_MODE] + (d > 0 ? 1 : -1) + 3) % 3));
+        org_set(OP_SPLIT_MODE, org_patch[OP_SPLIT_MODE] ? 0u : 1u);
         panic_req |= 1u;
         break;
     case 1:
@@ -709,7 +660,7 @@ static void oa_glo_adjust(uint32_t row, int32_t d)
         oa_cfg_save();
         break;
     case 8:
-        fm_ch_lo = (uint8_t)((fm_ch_lo + (d > 0 ? 1 : -1) + 17) % 17);
+        fm_ch_pd = (uint8_t)((fm_ch_pd + (d > 0 ? 1 : -1) + 17) % 17);
         oa_cfg_save();
         break;
     }
@@ -754,7 +705,7 @@ static void oa_input(void)
         if (song.octave < 2) { song.octave++; panic_req |= 1u; oa_flash("OCTAVE UP"); }
     }
     if ((pressed >> panel.btn[B_ARP]) & 1u) {
-        oa_apply_scene(3u); /* Quick Tutti Geral */
+        oa_apply_scene(2u); /* Quick Tutti Pleno */
     }
 
     ep  = panel_enc(EN_PRESET);
@@ -779,9 +730,9 @@ static void oa_input(void)
             oa_flash(TEMP_NAMES[org_patch[OP_TEMP] % 3u]);
         }
         if (ek1) org_set(OP_EXPR,    (uint32_t)clamp((int32_t)org_patch[OP_EXPR] - ek1 * 2, 0, 60));
-        if (ek2) org_set(OP_GO_BAL,  (uint32_t)clamp((int32_t)org_patch[OP_GO_BAL] + ek2 * 4, 0, 100));
-        if (ek3) org_set(OP_AUX_BAL, (uint32_t)clamp((int32_t)org_patch[OP_AUX_BAL] + ek3 * 4, 0, 100));
-        if (ek4) org_set(OP_PED_BAL, (uint32_t)clamp((int32_t)org_patch[OP_PED_BAL] + ek4 * 4, 0, 100));
+        if (ek2) org_set(OP_MAN_BAL, (uint32_t)clamp((int32_t)org_patch[OP_MAN_BAL] + ek2 * 4, 0, 100));
+        if (ek3) org_set(OP_PED_BAL, (uint32_t)clamp((int32_t)org_patch[OP_PED_BAL] + ek3 * 4, 0, 100));
+        if (ek4) TSEL->p[P_REV] = (int16_t)clamp(TSEL->p[P_REV] + ek4 * 4, 0, 127);
     } else if (oa_page == OA_MIX) {
         if (es) oa_mix_cur = (uint8_t)clamp((int32_t)oa_mix_cur + es, 0, (int32_t)(N_MIX_ROWS - 1u));
         if (ea || ek1) oa_mix_adjust(oa_mix_cur, ea ? ea : ek1);
@@ -803,7 +754,7 @@ static void oa_leds(void)
     fm1_led_key(panel.btn[B_FX],   oa_page == OA_FX);
     fm1_led_key(panel.btn[B_GLO],  oa_page == OA_GLO);
     fm1_led_key(panel.btn[B_SAVE], oa_page == OA_SAVE);
-    fm1_led_key(panel.btn[B_ARP],  org_patch[OP_SCENE] == 3u);
+    fm1_led_key(panel.btn[B_ARP],  org_patch[OP_SCENE] == 2u);
     fm1_led_key(panel.btn[B_OCTDN], song.octave < 0);
     fm1_led_key(panel.btn[B_OCTUP], song.octave > 0);
 #if BOARD_SMK37

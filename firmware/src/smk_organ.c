@@ -1,32 +1,29 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 SMKOrgan Contributors (Giubiasco Mascioni 2008 Pipe Organ)
  * Built on the SMK-37 Pro board layer of genkigenki/fm1-to-smk37 & OrganVave (GPL-3.0-only). */
-/* SMK-37 Pro Hardware Control Mapping for Giubiasco v0.2 ADPCM Pipe Organ (smk_organ.c).
+/* SMK-37 Pro Hardware Control Mapping for Giubiasco v0.3-hifi 3-Sound Pipe Organ (smk_organ.c).
  *
- * 2 x 8 RGB Pad Grid (single-screen layout — no pad bank switching needed!):
+ * 2 x 8 RGB Pad Grid (single-screen layout — earthy Mascioni palette):
  *
  *   Row 0 (pads 0..7):
- *     [0: GO Suave] [1: GO Medio] [2: GO Tutti]  | [3: AX Suave] [4: AX Medio] [5: AX Tutti] | [6: S1 Suave ] [7: S2 Solo/Ped]
+ *     [0: MAN SUAVE] [1: MAN PLENO] [2: MAN ON  ] [3: SPLIT   ] [4: ---  ] [5: SOM 1 ] [6: SOM 2 ] [7: SOM 3 ]
  *   Row 1 (pads 8..15):
- *     [8: PD Flaut] [9: PD Sub+F] [10: PD Tutti] | [11: GO ON  ] [12: AX ON  ] [13: PD ON  ] | [14: S3 Medio] [15: S4 Tutti  ]
+ *     [8: PED SUAVE] [9: PED FORTE] [10: PED ON ] [11: PED -1 ] [12: --- ] [13: ---  ] [14: HALL ] [15: CATH ]
  *
  * Earthy Palette:
- *   - Individual selection pads (0..5, 8..13): OFF (0,0,0) when inactive; warm near-white ivory
- *     when active with 3 subtle earthy tints:
- *       GO I  = Ochre-Ivory       (114, 98, 66)
- *       AX II = Dark-Orange-Ivory (120, 86, 62)
- *       PED   = Brown/Umber-Ivory (104, 84, 70)
- *   - 4 Global Scene pads (6, 7, 14, 15): dimly lit in the earthy palette when inactive,
- *     vivid earthy tones when active!
+ *   - Individual selection/toggle pads (0..3, 8..11): OFF (0,0,0) when inactive; warm near-white
+ *     ivory when active with subtle earthy division tints:
+ *       Manual = Ochre-Ivory       (122, 106, 72)
+ *       Pedale = Brown/Umber-Ivory (108,  86, 72)
+ *       Route  = Terracotta-Ivory  (128,  90, 64)
+ *   - 3 Sound pads (5, 6, 7): dimly lit in earthy palette when inactive; vivid earthy tones when active!
+ *   - 2 Acoustic Space pads (14, 15): dimly lit when inactive; bright warm ivory when active!
  *
- * Other Controls:
- *   - 4 Faders (soft takeover):
- *       F1 Geral (Swell/Expression), F2 Grande Organo I Volume, F3 Auxiliar II Volume, F4 Pedale Volume.
- *   - Mod Wheel: smooth continuous Swell Shoe.
- *   - Sustain Pedal Jack: Momentary Auto-Bass Coupler (GO -> Pedale, 1 octave down).
- *   - < / > Buttons: Transpose -1 / +1 semitone (press both together to reset to 0).
- *   - FADER BANK: cycles Keyboard Routing (LAYER GO+AUX -> SPLIT GO|AUX -> SPLIT PED|MAN).
- *   - KNOB BANK + FADER BANK together: live SMK-37 hardware diagnostics screen.
+ * 4 Faders (soft takeover):
+ *   - F1: Volume Geral (Swell/Expression)
+ *   - F2: Manual Volume
+ *   - F3: Pedale Volume
+ *   - F4: Reverb Mix
  */
 #ifndef SMK_ORGAN_C
 #define SMK_ORGAN_C
@@ -73,46 +70,46 @@ static void smk_pads_in(void)
         if (!(e & 0x7Fu) || p >= SMK_NPAD)
             continue;
 
-        if (p <= 2u) {
-            /* Row 0 cols 0..2: Grande Organo I level (Suave / Medio / Tutti) */
-            static const char *const GL[3] = {"GO: Flauto camino", "GO: Prin+Fl+Gamba", "GO: TUTTI"};
-            org_set(OP_GO_LVL, p);
-            if (!org_patch[OP_GO_ON])
-                org_set(OP_GO_ON, 1u);
-            oa_flash_low(GL[p]);
-        } else if (p >= 3u && p <= 5u) {
-            /* Row 0 cols 3..5: Manual Auxiliar II level (Suave / Medio / Tutti) */
-            static const char *const AL[3] = {"AUX: Bord+Flauto 4'", "AUX: Cornet Barocco", "AUX: TUTTI"};
-            uint32_t lv = p - 3u;
-            org_set(OP_AUX_LVL, lv);
-            if (!org_patch[OP_AUX_ON])
-                org_set(OP_AUX_ON, 1u);
-            oa_flash_low(AL[lv]);
-        } else if (p >= 8u && p <= 10u) {
-            /* Row 1 cols 0..2: Pedale level (Flauto / Sub+Flauto / Sub+Fl+Fagotto) */
-            static const char *const PL[3] = {"PED: Flauto 8'", "PED: Subbasso+Fl", "PED: Sub+Fl+Fagotto"};
+        if (p == 0u || p == 1u) {
+            /* Row 0 cols 0..1: Manual Timbre (Suave / Organo Pleno) */
+            org_set(OP_MAN_LVL, p);
+            if (!org_patch[OP_MAN_ON])
+                org_set(OP_MAN_ON, 1u);
+            oa_flash_low(p == 0u ? "MAN: Prin+Flauto 8'" : "MAN: ORGANO PLENO");
+        } else if (p == 2u) {
+            /* Row 0 col 2: Manual ON/OFF */
+            uint32_t nv = org_patch[OP_MAN_ON] ? 0u : 1u;
+            org_set(OP_MAN_ON, nv);
+            oa_flash_low(nv ? "MANUAL: ON" : "MANUAL: OFF");
+        } else if (p == 3u) {
+            /* Row 0 col 3: Toggle Full Manual vs Split Ped|Man */
+            uint32_t nm = org_patch[OP_SPLIT_MODE] ? 0u : 1u;
+            org_set(OP_SPLIT_MODE, nm);
+            panic_req |= 1u;
+            oa_flash_low(nm ? "KEYS: SPLIT PD|MN" : "KEYS: FULL MANUAL");
+        } else if (p >= 5u && p <= 7u) {
+            /* Row 0 cols 5..7: 3 Main Sounds */
+            oa_apply_scene(p - 5u);
+        } else if (p == 8u || p == 9u) {
+            /* Row 1 cols 0..1: Pedale Timbre (Suave / Forte c/ Fagotto) */
             uint32_t lv = p - 8u;
             org_set(OP_PED_LVL, lv);
-            oa_flash_low(PL[lv]);
-        } else if (p == 11u) {
-            /* Row 1 col 3: Grande Organo I ON/OFF */
-            uint32_t nv = org_patch[OP_GO_ON] ? 0u : 1u;
-            org_set(OP_GO_ON, nv);
-            oa_flash_low(nv ? "GRANDE ORGANO: ON" : "GRANDE ORGANO: OFF");
-        } else if (p == 12u) {
-            /* Row 1 col 4: Manual Auxiliar II ON/OFF */
-            uint32_t nv = org_patch[OP_AUX_ON] ? 0u : 1u;
-            org_set(OP_AUX_ON, nv);
-            oa_flash_low(nv ? "AUXILIAR II: ON" : "AUXILIAR II: OFF");
-        } else if (p == 13u) {
-            /* Row 1 col 5: Pedale ON/OFF (when OFF, Sustain Pedal still engages momentary Auto-Bass!) */
+            oa_flash_low(lv == 0u ? "PED: Subbasso+Flauto" : "PED: Sub+Fl+Fagotto");
+        } else if (p == 10u) {
+            /* Row 1 col 2: Pedale Fixed ON vs Sustain-Pedal-Only */
             uint32_t nv = org_patch[OP_PED_ON] ? 0u : 1u;
             org_set(OP_PED_ON, nv);
             oa_flash_low(nv ? "PEDALE: FIXO ON" : "PEDALE: SO NO PEDAL");
-        } else {
-            /* Right 2x2 Global Scenes: P6=Scene 0, P7=Scene 1, P14=Scene 2, P15=Scene 3 */
-            uint32_t sc = (p == 6u) ? 0u : (p == 7u) ? 1u : (p == 14u) ? 2u : 3u;
-            oa_apply_scene(sc);
+        } else if (p == 11u) {
+            /* Row 1 col 3: Pedale Octave (-1 OCT vs SAME OCT) */
+            uint32_t nv = org_patch[OP_PED_OCT] ? 0u : 1u;
+            org_set(OP_PED_OCT, nv);
+            panic_req |= 1u;
+            oa_flash_low(nv ? "PED OCT: SAME OCT" : "PED OCT: AUTO -1 OCT");
+        } else if (p == 14u || p == 15u) {
+            /* Row 1 cols 6..7: Acoustic Space (Nave Hall / Grand Cathedral) */
+            song.g[G_RTYPE] = (int16_t)(p == 15u ? 1 : 0);
+            oa_flash_low(p == 15u ? "ESPACO: CATHEDRAL" : "ESPACO: NAVE HALL");
         }
         ui_touched();
     }
@@ -120,55 +117,41 @@ static void smk_pads_in(void)
 
 static void smk_pad_leds(void)
 {
-    uint32_t i;
-    uint8_t go_on  = org_patch[OP_GO_ON];
-    uint8_t aux_on = org_patch[OP_AUX_ON];
-    uint8_t ped_on = org_patch[OP_PED_ON];
+    uint8_t man_on  = org_patch[OP_MAN_ON];
+    uint8_t ped_on  = org_patch[OP_PED_ON];
     uint8_t ped_eff = (uint8_t)(ped_on || org_sustain);
-    uint8_t go_lv  = org_patch[OP_GO_LVL]  % 3u;
-    uint8_t aux_lv = org_patch[OP_AUX_LVL] % 3u;
-    uint8_t ped_lv = org_patch[OP_PED_LVL] % 3u;
-    uint8_t sc     = org_patch[OP_SCENE];
+    uint8_t man_lv  = org_patch[OP_MAN_LVL] & 1u;
+    uint8_t ped_lv  = org_patch[OP_PED_LVL] & 1u;
+    uint8_t sc      = org_patch[OP_SCENE];
+    uint8_t rtype   = (uint8_t)(song.g[G_RTYPE] & 1);
 
-    /* 1. Grande Organo I (pads 0..2): OFF when unselected, Warm Ochre-Ivory on selected level */
-    for (i = 0u; i < 3u; i++) {
-        if (go_lv == i)
-            padled_set(i, 122u, 106u, 72u);   /* near-white with ochre accent */
-        else
-            padled_set(i, 0u, 0u, 0u);
-    }
+    /* 1. Manual timbre (0..1): OFF when unselected, Warm Ochre-Ivory on selected */
+    if (man_lv == 0u) padled_set(0u, 122u, 106u, 72u); else padled_set(0u, 0u, 0u, 0u);
+    if (man_lv == 1u) padled_set(1u, 122u, 106u, 72u); else padled_set(1u, 0u, 0u, 0u);
 
-    /* 2. Manual Auxiliar II (pads 3..5): OFF when unselected, Warm Burnt-Orange-Ivory on selected level */
-    for (i = 0u; i < 3u; i++) {
-        if (aux_lv == i)
-            padled_set(3u + i, 128u, 90u, 64u); /* near-white with dark-orange accent */
-        else
-            padled_set(3u + i, 0u, 0u, 0u);
-    }
+    /* 2. Manual ON & Split (2..3) */
+    if (man_on)                   padled_set(2u, 122u, 106u, 72u); else padled_set(2u, 0u, 0u, 0u);
+    if (org_patch[OP_SPLIT_MODE]) padled_set(3u, 128u,  90u, 64u); else padled_set(3u, 0u, 0u, 0u);
+    padled_set(4u, 0u, 0u, 0u);
 
-    /* 3. Pedale (pads 8..10): OFF when unselected, Warm Umber/Brown-Ivory on selected level (always shows armed bass!) */
-    for (i = 0u; i < 3u; i++) {
-        if (ped_lv == i)
-            padled_set(8u + i, 108u, 86u, 72u); /* near-white with warm brown accent */
-        else
-            padled_set(8u + i, 0u, 0u, 0u);
-    }
+    /* 3. 3 Main Sound Pads (5, 6, 7): dimly lit inactive, vivid earthy tones active! */
+    if (sc == 0u) padled_set(5u, 145u, 98u, 12u); else padled_set(5u, 18u, 12u, 2u); /* Som 1: Vivid Ochre */
+    if (sc == 1u) padled_set(6u, 155u, 58u,  6u); else padled_set(6u, 19u,  7u, 1u); /* Som 2: Vivid Terracotta */
+    if (sc == 2u) padled_set(7u, 158u, 26u,  4u); else padled_set(7u, 20u,  3u, 1u); /* Som 3: Vivid Burnt Rust */
 
-    /* 4. Bottom-middle 3 pads (11..13): Division ON/OFF (OFF when muted, division ivory when active) */
-    if (go_on)       padled_set(11u, 122u, 106u, 72u); else padled_set(11u, 0u, 0u, 0u);
-    if (aux_on)      padled_set(12u, 128u,  90u, 64u); else padled_set(12u, 0u, 0u, 0u);
-    if (ped_eff)     padled_set(13u, 108u,  86u, 72u); else padled_set(13u, 0u, 0u, 0u);
+    /* 4. Pedale timbre (8..9): OFF when unselected, Warm Umber-Ivory on selected */
+    if (ped_lv == 0u) padled_set(8u, 108u, 86u, 72u); else padled_set(8u, 0u, 0u, 0u);
+    if (ped_lv == 1u) padled_set(9u, 108u, 86u, 72u); else padled_set(9u, 0u, 0u, 0u);
 
-    /* 5. Right 2x2 Global Scene pads (6, 7, 14, 15):
-     *    Always dimly lit in earthy palette when inactive; vivid earthy tones when active! */
-    /* P6: Scene 1 (Suave Geral) -> Vivid Warm Ochre */
-    if (sc == 0u) padled_set(6u,  145u, 98u, 12u); else padled_set(6u,  18u, 12u, 2u);
-    /* P7: Scene 2 (GO Suave + Aux Medio + Ped Tutti) -> Vivid Dark Orange / Terracotta */
-    if (sc == 1u) padled_set(7u,  155u, 58u,  6u); else padled_set(7u,  19u,  7u, 1u);
-    /* P14: Scene 3 (Medio Geral) -> Vivid Warm Sienna / Copper-Brown */
-    if (sc == 2u) padled_set(14u, 128u, 62u, 16u); else padled_set(14u, 16u,  8u, 2u);
-    /* P15: Scene 4 (Tutti Geral) -> Vivid Deep Burnt Rust / Mahogany */
-    if (sc == 3u) padled_set(15u, 158u, 26u,  4u); else padled_set(15u, 20u,  3u, 1u);
+    /* 5. Pedale ON/Auto-Bass & Octave (10..11) */
+    if (ped_eff)               padled_set(10u, 108u, 86u, 72u); else padled_set(10u, 0u, 0u, 0u);
+    if (!org_patch[OP_PED_OCT]) padled_set(11u, 128u, 90u, 64u); else padled_set(11u, 0u, 0u, 0u);
+    padled_set(12u, 0u, 0u, 0u);
+    padled_set(13u, 0u, 0u, 0u);
+
+    /* 6. Acoustic Space (14=Nave Hall, 15=Cathedral): dim inactive, warm stone-ivory active */
+    if (rtype == 0u) padled_set(14u, 128u, 112u, 84u); else padled_set(14u, 16u, 14u, 10u);
+    if (rtype == 1u) padled_set(15u, 140u,  94u, 52u); else padled_set(15u, 18u, 11u,  6u);
 }
 
 /* ---------------------------------------------------------------- faders --- */
@@ -183,25 +166,24 @@ static void smk_fader_set(uint32_t f, uint32_t v)
         fmt_fix(m + smk_len(m), (int32_t)(v * 100u / 127u), 0);
         smk_cat(m, "%");
     } else if (f == 1u) {
-        /* Fader 2: Grande Organo I Volume (0..100%) */
+        /* Fader 2: Manual Volume (0..100%) */
         uint32_t bal = (v * 100u + 63u) / 127u;
-        org_set(OP_GO_BAL, bal);
-        smk_cpy(m, "GRANDE ORG: ");
+        org_set(OP_MAN_BAL, bal);
+        smk_cpy(m, "MANUAL: ");
         fmt_fix(m + smk_len(m), (int32_t)bal, 0);
         smk_cat(m, "%");
     } else if (f == 2u) {
-        /* Fader 3: Manual Auxiliar II Volume (0..100%) */
-        uint32_t bal = (v * 100u + 63u) / 127u;
-        org_set(OP_AUX_BAL, bal);
-        smk_cpy(m, "AUXILIAR II: ");
-        fmt_fix(m + smk_len(m), (int32_t)bal, 0);
-        smk_cat(m, "%");
-    } else {
-        /* Fader 4: Pedale Volume (0..100%) */
+        /* Fader 3: Pedale Volume (0..100%) */
         uint32_t bal = (v * 100u + 63u) / 127u;
         org_set(OP_PED_BAL, bal);
         smk_cpy(m, "PEDALE: ");
         fmt_fix(m + smk_len(m), (int32_t)bal, 0);
+        smk_cat(m, "%");
+    } else {
+        /* Fader 4: Cathedral Reverb Mix (0..100%) */
+        TSEL->p[P_REV] = (int16_t)v;
+        smk_cpy(m, "REVERB: ");
+        fmt_fix(m + smk_len(m), (int32_t)(v * 100u / 127u), 0);
         smk_cat(m, "%");
     }
     oa_flash_low(m);
@@ -289,9 +271,9 @@ static void smk_pedal(void)
         if (smk_ped_rev ? raw > 700u : raw < 300u) {
             smk_ped_down = 1u;
             if (smk_ped_fn)
-                oa_preset(1); /* Optional foot piston mode: step scenes */
+                oa_preset(1);
             else
-                org_sustain_on(); /* Default: Momentary Auto-Bass Pedale Coupler! */
+                org_sustain_on();
             ui_touched();
         }
     } else if (smk_ped_rev ? raw < 300u : raw > 700u) {
@@ -343,13 +325,12 @@ static uint32_t smk_buttons(uint32_t pressed)
         combo = 1u;
     }
     if (!combo && ((up >> SMK_BTN_KNOB_BANK) & 1u)) {
-        /* Quick toggle between Pedale ON / Momentary-only */
         uint32_t nv = org_patch[OP_PED_ON] ? 0u : 1u;
         org_set(OP_PED_ON, nv);
         oa_flash(nv ? "PEDALE: FIXO ON" : "PEDALE: SO NO PEDAL");
     }
     if (!combo && ((up >> SMK_BTN_FADER_BANK) & 1u)) {
-        uint32_t nm = (org_patch[OP_SPLIT_MODE] + 1u) % 3u;
+        uint32_t nm = org_patch[OP_SPLIT_MODE] ? 0u : 1u;
         char m[32];
         org_set(OP_SPLIT_MODE, nm);
         panic_req |= 1u;
@@ -413,7 +394,7 @@ static void smk_draw(void)
     if (!smk_diag)
         return;
     cv_rect(0, 0, 240, 240, BG);
-    ctext(120, y, &AF_M, "SMKORGAN v0.2 DIAG", C_GOLD, BG);
+    ctext(120, y, &AF_M, "SMKORGAN v0.3 HIFI", C_GOLD, BG);
     y += AF_M.h + 6;
     m[0] = 0;
     ltext(6, y, &AF_X, smk_hex(smk_cpy(m, "KEYS "), (uint32_t)(fm1_in.keys >> 32), 2), C_CREAM, BG);
@@ -433,7 +414,7 @@ static void smk_draw(void)
     ltext(6, y, &AF_X, m, C_CREAM, BG);
     y += AF_X.h + 4;
     smk_cpy(m, "CPU "); smk_num(m, (song.cpu_q8 * 100u) >> 8);
-    smk_cat(m, "%  ROM "); smk_num(m, GIU_ROM_BYTES / 1024u);
+    smk_cat(m, "%  BRR6 "); smk_num(m, GIU_ROM_BYTES / 1024u);
     smk_cat(m, "KB  FL "); smk_cat(m, flash_ok ? "OK" : "OFF");
     ltext(6, y, &AF_X, m, C_CREAM, BG);
     y += AF_X.h + 12;
